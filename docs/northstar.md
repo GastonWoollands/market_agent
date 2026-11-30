@@ -156,7 +156,7 @@ Frozen for v1. A new vendor is a contract change: update this section first. Cat
 
 **Yahoo:** ≤2 req/s, `auto_adjust=False`, HTTP 429 fails fast. Timeouts/5xx retry ≤3.
 
-**Cboe:** the one sanctioned unofficial endpoint (2026-10-31). It is a JSON file, not HTML parsing; the adapter validates the shape and fails loud when Cboe changes it. Do not parse cboe.com HTML pages.
+**Cboe:** the one sanctioned unofficial endpoint (2026-10-31). It is a JSON file, not HTML parsing; the adapter validates the shape and fails loud when Cboe changes it. Do not parse cboe.com HTML pages. From the 2026-11-09 file, `SPX + SPXW` is named `SPX + SPXW + SPXO`; both spellings feed the one `spx` series.
 
 **Kalshi / CFTC / FINRA:** read-only public endpoints, no account. Kalshi thin books are noisy, same UI label as Polymarket (market-implied). FINRA fixed-income datasets are market-wide aggregates behind a free credential; not ingested.
 
