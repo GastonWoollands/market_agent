@@ -42,7 +42,7 @@ VOL_INDICES = (("^VIX", "VIX"), ("^VVIX", "VVIX"), ("^SKEW", "SKEW"))
 PUT_CALL = (
     ("equity", "Equity"),
     ("index", "Index"),
-    ("spx", "SPX + SPXW"),
+    ("spx", "SPX"),
     ("total", "Total"),
     ("vix", "VIX options"),
 )

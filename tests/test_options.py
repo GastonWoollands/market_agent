@@ -143,6 +143,17 @@ def test_cboe_fixture_parses_six_products() -> None:
         stats_from_payload(AS_OF, payload)
 
 
+def test_cboe_parses_renamed_spx_product() -> None:
+    day = date(2026, 11, 9)
+    payload = json.loads(FIXTURE.with_name(f"cboe_daily_{day}.json").read_text())
+    spx = {row.product: row for row in stats_from_payload(day, payload)}["spx"]
+    assert spx.pc_ratio == Decimal("1.11")
+    assert (spx.call_volume, spx.put_volume) == (2928697, 3256609)
+    payload["ratios"] = [row for row in payload["ratios"] if "SPXO" not in row["name"]]
+    with pytest.raises(CboeParseError, match="SPXO"):
+        stats_from_payload(day, payload)
+
+
 def test_underlying_uses_next_earnings_and_percent_dividend() -> None:
     def stamp(day: datetime) -> int:
         return int(day.timestamp())
