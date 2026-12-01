@@ -1,4 +1,4 @@
-.PHONY: db migrate seed yahoo yahoo-watch fred poly dynamics regime news finnhub-news fed-rss calendar pack outlook outlook-manual sec sec-rebuild sec-profile yahoo-val valuation quant scores risk credit options cboe cboe-backfill kalshi cftc cftc-backfill finra finra-backfill estimates memos intraday backfill dump restore api web test
+.PHONY: prune db migrate seed yahoo yahoo-watch fred poly dynamics regime news finnhub-news fed-rss calendar pack outlook outlook-manual sec sec-rebuild sec-profile yahoo-val valuation quant scores risk credit options cboe cboe-backfill kalshi cftc cftc-backfill finra finra-backfill estimates memos intraday backfill dump restore api web test
 
 db:
 	docker compose up -d db
@@ -65,6 +65,9 @@ sec-profile:
 
 yahoo-val:
 	.venv/bin/python -m jobs.ingest_yahoo --universe valuation
+
+prune:
+	.venv/bin/python -m jobs.prune_valuation
 
 valuation:
 	.venv/bin/python -m jobs.compute_valuation

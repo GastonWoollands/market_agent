@@ -122,6 +122,7 @@ Calendar still writes FOMC/CPI dates if Finnhub is unset; earnings just stay emp
 |---|---------|-----|
 | 11 | `python -m jobs.ingest_sec --rebuild` | SEC tickers + TTM + fiscal-year snapshots; screens every listing into the ~700–1000 name universe (zip) |
 | 12 | `python -m jobs.ingest_yahoo --universe valuation` | Daily bars and split events (`stock_split`, same request) for those names (≤2 req/s — long). `compute_valuation` reads the splits to put pre-split SEC share counts on the close basis |
+| 12b | `python -m jobs.prune_valuation` | Drops members whose last daily bar is older than the market's last 5 sessions (delisted / acquired: Yahoo returns no new bars and `ingest_yahoo` still reports no failure), with their stored multiples. Refuses unless the latest `ingest_yahoo --universe valuation` run was full (no `--resume`), failure-free and under 36 h old, and when more than 5% of members look stale. `--dry-run` lists the names |
 | 13 | `python -m jobs.compute_valuation` | EV/EBITDA, 5y percentile, growth × re-rating. A member it cannot value (no usable shares, EBITDA or bars) loses its stored rows (`meta.cleared`), so no stale multiple stays the latest |
 | 14 | `python -m jobs.compute_quant` | Gem-candidate flag + ratio snapshot (`quant_score`). F-score / Z are not computed |
 | 14a | `python -m jobs.ingest_sec_profile --resume` | Sector (SIC → `config/sic_sectors.yaml`) + SEC industry on `instrument`; ~1 SEC request per name, `--resume` skips names that have a sector |
@@ -209,7 +210,7 @@ Make equivalent of A–F:
 
 ```bash
 make db migrate seed yahoo fred regime poly dynamics news fed-rss calendar pack outlook \
-  sec-rebuild sec-profile yahoo-val valuation quant scores risk memos yahoo-watch intraday \
+  sec-rebuild sec-profile yahoo-val prune valuation quant scores risk memos yahoo-watch intraday \
   cboe-backfill options cftc-backfill kalshi finra-backfill estimates
 
 make yahoo yahoo-watch fred regime poly dynamics news fed-rss calendar pack outlook
@@ -330,7 +331,8 @@ python -m jobs.generate_outlook
 ```bash
 python -m jobs.ingest_sec            # per-CIK refresh of stored names; weekly, daily in earnings season
 python -m jobs.ingest_sec --rebuild  # monthly: re-screen every listing (zip, auto-refreshed after 7 days)
-python -m jobs.ingest_yahoo --universe valuation --resume
+python -m jobs.ingest_yahoo --universe valuation   # no --resume: it skips every name that has bars
+python -m jobs.prune_valuation      # after the Yahoo run, before compute_valuation
 python -m jobs.compute_valuation
 python -m jobs.compute_quant
 python -m jobs.compute_scores
@@ -415,6 +417,7 @@ Both write to `outlook_report` table. UI displays latest for the date.
 | `jobs.build_pack` | `evidence_pack` | `--as-of YYYY-MM-DD` |
 | `jobs.generate_outlook` | `outlook_report` | `--template`, `--as-of`, `--provider`, `--model` |
 | `jobs.ingest_sec` | `metric_ttm` (`source` sec, or yahoo for curated foreign filers), `metric_fy`; valuation membership only with `--rebuild`, plus the curated foreign filers on every run | `--rebuild`, `--refresh-zip`, `--zip PATH`, `--per-cik`, `--tickers`, `--limit`, `--fy-only` |
+| `jobs.prune_valuation` | removes stale `universe_member` (valuation) rows and their `valuation_daily` | `--dry-run` |
 | `jobs.compute_valuation` | `valuation_daily` | — |
 | `jobs.compute_quant` | `quant_score` (gem flag / ratios) | — |
 | `jobs.compute_scores` | `opportunity_score` (prunes names outside the run), `score_exclusion` (replaced each run) | `--dry-run` |

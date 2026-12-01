@@ -32,6 +32,9 @@ MACRO_IDS = (
     "BAMLH0A0HYM2",
 )
 TAPE_IDS = ("^VIX", "UUP", "DXY", "HYG", "LQD", "RSP", "SPY", "SMH", "IWM", "XLK", "XLU", "TLT")
+# Same-day gold and oil quotes for the pack (FRED oil lags a week; USO tracks WTI futures). Quotes
+# only: they are not ranked as outliers or co-moves, so Live and the anomaly scan are unchanged.
+QUOTE_ONLY_IDS = ("GLD", "USO")
 YIELD_IDS = frozenset({"DGS2", "DGS10", "DGS30", "T10Y2Y", "BAMLH0A0HYM2"})
 
 _THEMES: tuple[tuple[str, tuple[str, ...]], ...] = (

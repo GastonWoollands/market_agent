@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from analytics.drivers import MACRO_IDS as DRIVER_MACRO_IDS
+from analytics.drivers import QUOTE_ONLY_IDS as DRIVER_QUOTE_IDS
 from analytics.drivers import TAPE_IDS as DRIVER_TAPE_IDS
 from analytics.drivers import as_dicts, rank_drivers
 from analytics.fomc import FomcVote, SepSnapshot
@@ -78,7 +79,9 @@ NEWS_WINDOW = timedelta(hours=48)
 POLICY_WINDOW_HOURS = 72
 POLICY_PACK_CAP = 8
 WRITER_POLICY_CAP = 3
-MACRO_HISTORY_DAYS = 450
+# Reaches the month before a year-old print (month-start dates), so a gap in the source reads
+# "no print in source" and not "outside the window".
+MACRO_HISTORY_DAYS = 480
 HEADER_TICKERS = ("^GSPC", "QQQ", "^RUT")
 
 
@@ -323,7 +326,11 @@ def pack_from_store(
     risk_on = _risk_on(session, as_of)
     facts = named_facts(macro)
     outliers, co_moves = as_dicts(*rank_drivers(_driver_series(session, as_of)))
-    drivers = [_quote_dict(tape[ticker]) for ticker in DRIVER_TAPE_IDS if ticker in tape]
+    drivers = [
+        _quote_dict(tape[ticker])
+        for ticker in (*DRIVER_TAPE_IDS, *DRIVER_QUOTE_IDS)
+        if ticker in tape
+    ]
     yields_live = yields_live_rows(tape, load_universes().live.yields_section)
     clock = session_phase(as_of, now or datetime.now(UTC))
     extended_hours = (
