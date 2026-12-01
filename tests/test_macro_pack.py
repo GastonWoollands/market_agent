@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from analytics.macro_pack import count_changes, named_facts, series_row, yoy_mom_pct
@@ -377,3 +377,18 @@ def test_judgment_falls_back_to_cpi_mom_and_pce_anchor() -> None:
     assert judgment["invalidation"] == "CPIAUCSL mom_pct above 0.35."
     assert judgment["watch"][0]["last_print"] == "CPIAUCSL mom_pct 0.35"
     assert any(t["right"] == "PCEPILFE yoy_pct 3.12" for t in judgment["tensions"])
+
+
+def test_pack_macro_window_reaches_the_month_before_a_year_old_print() -> None:
+    from agent.pack import MACRO_HISTORY_DAYS
+
+    as_of = date(2026, 12, 1)
+    # A monthly print dated 2025-09-01 must load, so a missing 2025-10 reads as a source gap.
+    assert as_of - timedelta(days=MACRO_HISTORY_DAYS) <= date(2025, 9, 1)
+    points = [
+        (date(2025, 9, 1), Decimal("300")),
+        (date(2025, 11, 1), Decimal("301")),
+        (date(2026, 10, 1), Decimal("309")),
+    ]
+    row = series_row(_cpi_meta(), points, as_of=as_of)
+    assert row["yoy_note"] == "no 2025-10 print in source; YoY unavailable"

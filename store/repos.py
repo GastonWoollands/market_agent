@@ -191,6 +191,16 @@ def universe_size(session: Session, name: str) -> int:
     return int(session.execute(stmt).scalar_one())
 
 
+def recent_job_runs(session: Session, job_name: str, *, limit: int = 20) -> list[JobRun]:
+    stmt = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name)
+        .order_by(JobRun.started_at.desc())
+        .limit(limit)
+    )
+    return list(session.execute(stmt).scalars())
+
+
 def latest_jobs(session: Session) -> list[JobRun]:
     latest = (
         select(
@@ -442,6 +452,31 @@ def bar_count_for_ticker(session: Session, ticker: str) -> int:
         .where(Instrument.ticker == ticker)
     )
     return int(session.execute(stmt).scalar_one())
+
+
+def last_bar_dates(session: Session, instrument_ids: Iterable[int]) -> dict[int, date]:
+    """Latest daily-bar date per instrument; names with no bar are absent."""
+    ids = list(instrument_ids)
+    if not ids:
+        return {}
+    stmt = (
+        select(BarDaily.instrument_id, func.max(BarDaily.date))
+        .where(BarDaily.instrument_id.in_(ids))
+        .group_by(BarDaily.instrument_id)
+    )
+    return {instrument_id: day for instrument_id, day in session.execute(stmt)}
+
+
+def recent_session_dates(session: Session, ticker: str, *, limit: int = 30) -> list[date]:
+    """The market calendar as the stored bars of one benchmark ticker, oldest first."""
+    stmt = (
+        select(BarDaily.date)
+        .join(Instrument, Instrument.id == BarDaily.instrument_id)
+        .where(Instrument.ticker == ticker)
+        .order_by(BarDaily.date.desc())
+        .limit(limit)
+    )
+    return sorted(session.execute(stmt).scalars())
 
 
 def intraday_count_for_ticker(session: Session, ticker: str, *, interval: str = "5m") -> int:
