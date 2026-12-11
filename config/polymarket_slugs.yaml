@@ -13,6 +13,7 @@ events:
     query: fed decision
     slug_prefix: fed-decision-in-
     pick: soonest_end
+    rank_by_search: true
     slug: fed-decision-in-september-762
     notes: Nested Yes/No markets (cut/hold/hike). Live shows the most likely path.
 

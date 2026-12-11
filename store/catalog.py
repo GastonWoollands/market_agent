@@ -146,6 +146,10 @@ class PolymarketEvent(BaseModel):
     query: str | None = None
     slug_prefix: str | None = None
     pick: PolymarketPick = "soonest_end"
+    # Rank the open set from search on every run instead of trusting an open stored slug
+    # or a month-name guess. Needed when contracts sharing the prefix carry unguessable
+    # suffixes (FOMC): a guess can skip the real soonest meeting.
+    rank_by_search: bool = False
 
 
 class PolymarketFile(BaseModel):

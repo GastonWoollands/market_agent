@@ -73,9 +73,7 @@ def ranked_open_slugs(
     if not slug_prefix:
         return []
     matched = [
-        event
-        for event in hits
-        if isinstance(event, dict) and _matches_prefix(event, slug_prefix)
+        event for event in hits if isinstance(event, dict) and _matches_prefix(event, slug_prefix)
     ]
     if pick == PICK_FIRST:
         ordered = matched
@@ -167,9 +165,25 @@ def load_slot(
             return None
         return point.model_copy(update={"slot": item.slot})
 
-    # second_soonest must rank the open set. Returning an open current_slug would
-    # pin next_fomc on the front meeting after the prior contract expires.
-    if item.pick != PICK_SECOND:
+    hits: list[dict[str, Any]] = []
+
+    def from_search() -> OddsPoint | None:
+        seen_hits = {event.get("slug") for event in hits}
+        if item.slug_prefix:
+            for query in _search_queries(item, search_hints):
+                for event in client.search_events(query):
+                    slug = event.get("slug") if isinstance(event, dict) else None
+                    if not isinstance(slug, str) or slug in seen_hits:
+                        continue
+                    seen_hits.add(slug)
+                    hits.append(event)
+            for slug in ranked_open_slugs(hits, slug_prefix=item.slug_prefix, pick=item.pick):
+                point = attempt(slug)
+                if point is not None:
+                    return point
+        return None
+
+    def from_guesses() -> OddsPoint | None:
         guesses = _try_slugs(current_slug, item.slug)
         for slug in month_successors(current_slug or item.slug, item.slug_prefix):
             if slug not in guesses:
@@ -181,21 +195,30 @@ def load_slot(
             point = attempt(slug)
             if point is not None:
                 return point
+        return None
 
-    hits: list[dict[str, Any]] = []
-    seen_hits: set[str] = set()
-    if item.slug_prefix:
-        for query in _search_queries(item, search_hints):
-            for event in client.search_events(query):
-                slug = event.get("slug") if isinstance(event, dict) else None
-                if not isinstance(slug, str) or slug in seen_hits:
-                    continue
-                seen_hits.add(slug)
-                hits.append(event)
-        for slug in ranked_open_slugs(hits, slug_prefix=item.slug_prefix, pick=item.pick):
-            point = attempt(slug)
-            if point is not None:
-                return point
+    # second_soonest must rank the open set. Returning an open current_slug would
+    # pin next_fomc on the front meeting after the prior contract expires.
+    # rank_by_search does the same for the front slot: a month-name guess cannot see a
+    # suffixed contract (fed-decision-in-january-2026…) and would skip that meeting.
+    if item.pick == PICK_SECOND:
+        point = from_search()
+    elif item.rank_by_search:
+        try:
+            point = from_search()
+        except (PolymarketHttpError, PolymarketParseError) as exc:
+            if isinstance(exc, PolymarketHttpError) and exc.status_code == 429:
+                raise
+            last_exc = exc
+            point = None
+        if point is None:
+            point = from_guesses()
+    else:
+        point = from_guesses()
+        if point is None:
+            point = from_search()
+    if point is not None:
+        return point
 
     found = [event.get("slug") for event in hits if isinstance(event, dict)]
     extra = f"; search candidates: {found[:8]}" if found else ""
