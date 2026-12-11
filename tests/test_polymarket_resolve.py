@@ -247,6 +247,67 @@ def test_load_slot_second_soonest_does_not_stick_to_front() -> None:
     assert october not in client.fetched
 
 
+DECEMBER = "fed-decision-in-december-20260729232808632"
+JANUARY = "fed-decision-in-january-20260729233815502"
+MARCH = "fed-decision-in-march-2027"
+FED_DEC_2026_SEARCH = [
+    {"slug": DECEMBER, "closed": True, "active": True, "endDate": "2026-12-09T00:00:00Z"},
+    {"slug": MARCH, "closed": False, "active": True, "endDate": "2027-03-17T00:00:00Z"},
+    {"slug": JANUARY, "closed": False, "active": True, "endDate": "2027-01-27T00:00:00Z"},
+]
+
+
+def _front_item() -> PolymarketEvent:
+    item = _fed_item(slot="front_fomc", pick="soonest_end", slug="fed-decision-in-september-762")
+    return item.model_copy(update={"rank_by_search": True})
+
+
+def _fed_dec_2026_client(search: list[dict] | None = None) -> FakeGamma:
+    return FakeGamma(
+        events={
+            DECEMBER: {"title": "Fed Decision in December?", "closed": True, "markets": []},
+            JANUARY: _open_payload("Fed Decision in January?"),
+            MARCH: _open_payload("Fed Decision in March?"),
+        },
+        search=FED_DEC_2026_SEARCH if search is None else search,
+    )
+
+
+def test_load_slot_front_rotates_to_suffixed_january_not_guessed_march() -> None:
+    client = _fed_dec_2026_client()
+    point = load_slot(client, _front_item(), current_slug=DECEMBER, today=date(2026, 12, 11))
+    assert point.slot == "front_fomc"
+    assert point.slug == JANUARY
+    assert MARCH not in client.fetched
+
+
+def test_load_slot_front_heals_open_slug_that_skipped_a_meeting() -> None:
+    client = _fed_dec_2026_client()
+    point = load_slot(client, _front_item(), current_slug=MARCH, today=date(2026, 12, 11))
+    assert point.slug == JANUARY
+    assert client.searched == ["fed decision"]
+
+
+def test_load_slot_front_falls_back_to_guesses_when_search_fails() -> None:
+    class SearchDown(FakeGamma):
+        def search_events(self, query: str) -> list[dict]:
+            raise PolymarketHttpError("search: 503", status_code=503)
+
+    client = SearchDown(
+        events={MARCH: _open_payload("Fed Decision in March?")},
+        search=[],
+    )
+    point = load_slot(client, _front_item(), current_slug=MARCH, today=date(2026, 12, 11))
+    assert point.slug == MARCH
+
+
+def test_load_slot_next_takes_march_after_january() -> None:
+    client = _fed_dec_2026_client()
+    item = _fed_item(slot="next_fomc", pick="second_soonest_end", slug=JANUARY)
+    point = load_slot(client, item, current_slug=JANUARY, today=date(2026, 12, 11))
+    assert point.slug == MARCH
+
+
 def test_plan_odds_upserts_writes_leaver_before_taker() -> None:
     october = "fed-decision-in-october-20260617190323537"
     december = "fed-decision-in-december-20260729232808632"
@@ -281,9 +342,7 @@ def test_plan_odds_upserts_rejects_slug_held_outside_batch() -> None:
 
 def test_plan_odds_upserts_parks_on_slug_swap() -> None:
     points = [_odds("front_fomc", "b"), _odds("next_fomc", "a")]
-    ordered, park_first = plan_odds_upserts(
-        points, {"front_fomc": "a", "next_fomc": "b"}
-    )
+    ordered, park_first = plan_odds_upserts(points, {"front_fomc": "a", "next_fomc": "b"})
     assert park_first is True
     assert [point.slot for point in ordered] == ["front_fomc", "next_fomc"]
     assert pending_odds_slug("front_fomc") == "__pending__front_fomc"
