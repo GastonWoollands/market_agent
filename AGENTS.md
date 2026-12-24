@@ -18,6 +18,8 @@ One sanctioned exception: the `generate-outlook-manual` skill lets a coding agen
 the Outlook **only** when the operator invokes it. It reads the stored pack, never fetches,
 must pass `citation_issues` + `coverage_issues` + `validate_brief_fields` before
 `upsert_outlook_report`, and stamps `model` as `manual/<agent-model>`.
+Ad-hoc research the operator asks for in a session follows Northstar §10.2: web allowed, sources dated,
+output only in `data/research/`, never written to Postgres or the pack.
 
 Layer conventions: `.cursor/rules/*.mdc`. Workflows: `.cursor/skills/`.
 Claude Code: `CLAUDE.md` imports this file. Skills are the same tree via `.claude/skills`.
@@ -67,7 +69,8 @@ Lint: `ruff` (line-length 100). Tests: `pytest`.
 
 ## When changing X
 
-- Schema contract (new table, vendor, universe, page) → Alembic + `store/models.py` + Northstar §8
+- New universe or page, or a stored number changes meaning → Northstar first
+- New table for an already contracted feature → Alembic + `store/models.py` + plan; list it in Northstar §8 in the same PR
 - New vendor → Northstar §6 first, then new `ingest/<vendor>/`, yaml catalog if needed, job, tests with fixtures
 - Outlook prose → `agent/prompts.py` + citation tests; never give the model fetch tools
 - UI data → FastAPI schema first, then `web/lib/api.ts`; no vendor calls from the browser
