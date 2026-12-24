@@ -243,12 +243,13 @@ Cross-asset RRG on existing tape (TLT, GLD, UUP, HYG, EEM vs SPY). Sector breadt
 
 **Do**
 
-1. Alembic: `thesis` (one open per instrument: text ≤ 3 lines, horizon date, pre-mortem, entry snapshot JSONB of the desk metrics, close note + exit snapshot) and `thesis_trigger` (kind from the fixed menu in Northstar §9, threshold `NUMERIC` or bucket, state, last_checked, fired_at).
+1. Alembic: `thesis` (one open per instrument: text ≤ 3 lines, horizon date, pre-mortem, up to 3 pillars, `last_reviewed`, entry snapshot JSONB of the desk metrics, close note + exit snapshot), `thesis_trigger` (kind from the fixed menu in Northstar §9, threshold `NUMERIC` or bucket, state, last_checked, fired_at) and `thesis_evidence` (append-only: date, note, pillar, for / against / neutral).
 2. `analytics/thesis.py` `TriggerCheck` per kind (fixture tests). `jobs.check_theses` nightly after risk / credit / estimates.
-3. API: `GET/PUT /thesis/{ticker}`, `POST /thesis/{ticker}/close`. Works for Book holdings and for watchlist names before entry.
+3. API: `GET/PUT /thesis/{ticker}`, `POST /thesis/{ticker}/evidence`, `POST /thesis/{ticker}/close`. Works for Book holdings and for watchlist names before entry.
 4. UI: thesis block under the pre-trade read on Ticker; trigger chips on Book and Watchlist; a "theses tripped" chip on Live. On close, entry vs exit snapshot side by side.
+5. Pillars: each names a stored metric and a direction; the block shows entry value vs today. Evidence lists "against" first, because the log exists to counter confirmation bias. A thesis not reviewed for a quarter, or since the name last reported, shows "review due". No target price, stop or conviction grade.
 
-**Operator check:** a fixture thesis with "close below 200d SMA" fires on the first stored close below it and records `fired_at`; closing keeps both snapshots.
+**Operator check:** a fixture thesis with "close below 200d SMA" fires on the first stored close below it and records `fired_at`; closing keeps both snapshots; a pillar whose metric is missing today reads unavailable, not "broken".
 
 **Depends on:** Phase 3 (entry snapshot uses the same desk read), 1.17.
 
@@ -532,6 +533,7 @@ Outlook pack integration of 1.10–1.14 (2026-11-03 review item 1) is still unsc
 2. `api/ticker.py`: `TickerSummary` builds the seven rows from blocks the route already reads (valuation, desk, credit, technicals, revisions, short interest, options, next event) plus sector medians; `summary` on `GET /ticker/{ticker}`. Then `web/lib/api.ts`.
 3. `TickerView`: pre-trade read + flags above the fold; the existing panels move into four collapsible sections (business numbers, valuation & peers, credit, market), news and events last. No panel is deleted in this PR.
 4. Rank row: hidden until R1 says otherwise.
+5. Event row, when earnings are within 10 sessions: a "what to watch" list from stored rows only: consensus EPS and revenue (Finnhub, as-of), EPS revisions 30d, options expected move (labeled as covering the whole span to that expiry), last TTM trend of revenue and EBITDA margin, and the open thesis pillars once 3.6 ships. Missing inputs read unavailable. No bull / base / bear prices, no whisper numbers, no web search. Past earnings reactions wait until enough report dates are stored (5 on 2026-12-24).
 
 **Operator check:** `/t/MSFT` reads in one screen; `/t/CRWV` shows the stale / outside-universe flags; a bank shows P/E, P/B, ROE in the valuation row; no green anywhere in the read.
 
@@ -545,9 +547,18 @@ Outlook pack integration of 1.10–1.14 (2026-11-03 review item 1) is still unsc
 
 ### Phase 1.19 — Reverse DCF (implied growth)
 
-`analytics/expectations.py` `ImpliedGrowth` (bisection on g, fixture tests against a hand-built DCF). Row on the valuation section of Ticker: implied g at 8 / 9 / 10% beside revenue CAGR 5y, FCF CAGR and revisions. Read-time, no table; store only if Ideas needs it later. Unavailable cases per Northstar §9.
+`analytics/expectations.py` `ImpliedGrowth` (bisection on g, fixture tests against a hand-built DCF). Input is unlevered: TTM FCF − SBC + after-tax interest (Northstar §9). Row on the valuation section of Ticker: implied g at 8 / 9 / 10% beside revenue CAGR 5y, FCF CAGR and revisions. Read-time, no table; store only if Ideas needs it later. Unavailable cases per Northstar §9.
 
-**Operator check:** a name priced at exactly its constructed DCF returns the constructed g; CRWV reads unavailable (FCF − SBC ≤ 0).
+**Operator check:** a name priced at exactly its constructed DCF returns the constructed g; CRWV reads unavailable (unlevered FCF − SBC ≤ 0).
+
+**Model-integrity tests** (the usual DCF errors, as fixtures):
+
+- Interest is added back once: two firms that differ only in debt, at the same EV, return the same g.
+- The terminal value is discounted, with the same timing convention as the flows.
+- Terminal growth ≥ discount rate raises.
+- g ≤ 0 solves normally; an EV outside the search bounds reads unavailable, never the bound.
+- Units: scaling EV and cash flow by 1,000 leaves g unchanged.
+- Terminal value above 75% of EV shows a note.
 
 ### R1 — Score validation (research, no UI)
 
@@ -667,6 +678,7 @@ Do not start Phase 7 until packs exist. Do not start a PR to “fix F-score for 
 | 2026-10-31 | Phases 1.6–1.9 added after a single-name deep-dive exposed TTM / debt defects. Northstar: Ticker + Compare pages; interest coverage in scope. |
 | 2026-10-31 | Phase 1.6 merged (PR #13). Phase 1.7: SIC sectors, `risk_stats`, EBIT / interest TTM, additive partial `ingest_sec`. |
 | 2026-10-31 | Phase 1.7 merged (PR #14). Phase 1.8: Ticker + Compare pages and APIs; facts refreshed for non-members. |
+| 2026-12-24 | Pre-trade contract refined after reviewing `anthropics/financial-services` (not installed; ideas only): thesis pillars + evidence log (3.6), pre-earnings "what to watch" row (1.17), model-integrity tests (1.19). Reverse DCF corrected to unlevered cash flow: stored FCF is after interest and was being set against EV. |
 | 2026-11-08 | Pre-trade contract: Northstar §1/§2/§3/§6/§8/§9/§11/§12/§13 + AGENTS.md. Phases 1.17 (pre-trade read), 1.18 (SBC, maturities, earnings for all), 1.19 (reverse DCF), R1 (score validation), 3 expanded (risk, stress, what-if, sizing), 3.6 (thesis triggers). |
 | 2026-11-08 | Phase 1.16 PR 2: `GET /ideas` + Ideas page (Shortlist / All / Excluded) replace Valuation and Opportunities; Ticker rank-of-N counts the current run. |
 | 2026-11-08 | Phase 1.16 PR 1: `ScoreGate` (four data-quality rules → `score_exclusion`), sector-neutral sleeves, 12-1 momentum as setup, SSRM → Materials. |
