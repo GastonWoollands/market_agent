@@ -51,13 +51,13 @@ Every number on screen comes from Postgres. Vendors are never called from the UI
 - Redis, Kafka, TimescaleDB, pgvector — not until a measured need. Derived Postgres tables (`quant_score`, later `portfolio_snapshot` / `portfolio_plan`) are the cache
 - GraphQL; FMP / Polygon as extra market vendors (Yahoo + SEC cover prices and fundamentals)
 - A full XBRL `financial_fact` warehouse or raw EDGAR HTML in hot tables
-- LLM-owned weights, entries, targets, or stops. Python fills numeric snapshots; the writer narrates the pack. The Book **sizing limit** is risk arithmetic (largest position whose 1-month 95% loss fits the operator's loss budget), not a recommended weight. The **reverse DCF** outputs the growth the price implies, never a fair value, upside or price
+- LLM-owned weights, entries, targets, or stops. Python fills numeric snapshots; the writer narrates the pack. The operator's **own** scenarios are allowed (2026-12-24, §9): the operator types the assumptions, Python does the arithmetic, and the result is labeled as the operator's assumption. The Book **sizing limit** is risk arithmetic (largest position whose 1-month 95% loss fits the operator's loss budget), not a recommended weight. The **reverse DCF** outputs the growth the price implies, never a fair value, upside or price
 - A composite buy / sell verdict, letter grade or "good" (green) coloring on the pre-trade read. Rows show named numbers; only warnings carry color. The Ideas rank appears there only if the score validation (decision_layer_plan R1) supports it
 - Vendor price targets and recommendation counts. Third-party **street EPS revisions** are allowed as labeled vendor data (2026-10-31; price targets and recommendation counts dropped 2026-11-03); the writer may cite them from the pack but never produces a target
 - Single-name CDS quotes and per-bond TRACE prices / yields: licensed data (S&P/Markit, LSEG, FINRA TRACE data program), not on any free API. The substitute is the equity-implied credit bucket (§9) placed on the FRED ICE BofA rating curve
 - Piotroski F-Score or Altman Z as a screen, badge, rank input, or pack field. `metric_fy` stays; F/Z are not product
 - LLM “moat” scores or fit-percentage gauges
-- P/E or P/B as a rank input. TTM net income and equity are stored from Phase 1.15 (2026-11-07); P/E, P/B and ROE are shown for **banks** only, where EV/EBITDA does not apply. The universe ranks on EV/EBITDA + FCF yield. Interest coverage is **in scope** once `InterestExpense` is stored (2026-10-31, see decision_layer_plan Phase 1.6)
+- P/E or P/B as a **rank input**: the universe ranks on EV/EBITDA + FCF yield. P/E is **shown** for every name on Ticker and Compare (2026-12-24, §9); P/B and ROE for banks only, where EV/EBITDA does not apply
 - In-process job scheduler (APScheduler). Unattended runs are `cron` / `launchd` calling CLIs when you want them; until then, operators run `make` / `python -m jobs…`
 
 Do not implement a non-goal because it appeared in an older plan. Change this section first.
@@ -73,12 +73,12 @@ Do not implement a non-goal because it appeared in an older plan. Change this se
 | **Dynamics** | RRG, indexed relative performance, sector table, correlation, lead-lag |
 | **Ideas** | One grid for the valuation universe (Valuation + Opportunities merged, Phase 1.16). Shortlist (top 25) / All / Excluded. Named desk metrics (EV/EBITDA, own-5y %ile, FCF yield, ND/EBITDA, EBITDA 1y, 12-1) + sector-neutral rank + trap; names failing a data rule show the rule, never a rank; names without a comparable multiple show "no score". Memos on top names (gems **inside** the $1B+ universe until universe D ships). Insider column omitted until Form 4. `/valuation` and `/opportunities` redirect here |
 | **Watchlist** | User tickers, quote cards, TradingView widget |
-| **Ticker** (`/t/[ticker]`) | One name in depth. Above the fold: the **pre-trade read** (seven rows, each a named number with as-of and source: valuation, cash generation, balance sheet / credit, trend, expectations, positioning, event) and **risk flags** (rules with yaml thresholds), then the thesis and Book position when they exist. Below, four collapsible sections: business numbers (FY + quarterly TTM, dilution), valuation & peers (own history, implied growth, peer table), credit (implied bucket, curve, maturities), market (technicals, relative strength, risk, options, short interest, revisions). News and events last |
-| **Compare** | 2–6 tickers side by side: desk metrics, solvency, risk, 1y rebased performance, pairwise correlation, rank. Side by side only — swapping a holding is Book Phase 3.5 |
+| **Ticker** (`/t/[ticker]`) | One name in depth. Above the fold: the **pre-trade read** (seven rows, each a named number with as-of and source: valuation, cash generation, balance sheet / credit, trend, expectations, positioning, event) and **risk flags** (rules with yaml thresholds), then the thesis and Book position when they exist. Below, four collapsible sections: business numbers (FY + quarterly TTM, dilution), valuation & peers (own history, P/E, implied growth, operator scenarios, peer table), credit (implied bucket, curve, maturities), market (technicals, relative strength, risk, options, short interest, revisions). News and events last |
+| **Compare** | 2–6 tickers side by side: desk metrics, P/E, solvency, risk, 1y rebased performance, pairwise correlation, rank. Side by side only — swapping a holding is Book Phase 3.5 |
 | **Book** | Sized holdings + cash entered by the operator; weights, P&L, sector stack; portfolio vol, 1-month VaR / expected shortfall, risk contribution per position, top correlated pairs; historical and factor stress; "add X for $N" what-if with a sizing limit; theses with trigger state. Rebalance plan later (Phase 3b). **Contracted 2026-11-08, not shipped** |
 | **Gems** | Small/mid screen ($300M–$2B cap) — **not shipped** |
 
-**Honest constraint:** $1B+ TTM revenue is mid/large cap. “Early gems” here means *mispriced or improving quality names with full SEC history*, not seed-stage. The on-screen language is **multiple, yield, growth, leverage, cash conversion** — not F-score, Z-score, or sleeve unit-ranks as the primary read. Recommendation cards (later) are three zones: header, desk snapshot, book impact if holdings exist. Explain is the ratios and their as-of dates. Not shipped.
+**Honest constraint:** $1B+ TTM revenue is mid/large cap. “Early gems” here means *mispriced or improving quality names with full SEC history*, not seed-stage. The on-screen language is **multiple, yield, growth, leverage, cash conversion**, not sleeve unit-ranks. Recommendation cards (later) are three zones: header, desk snapshot, book impact if holdings exist. Explain is the ratios and their as-of dates. Not shipped.
 
 ---
 
@@ -183,7 +183,7 @@ Build B from SEC tickers + `companyfacts` (prefer bulk zip once, then incrementa
 
 ## 8. Schema
 
-Table **purpose** lives here. Columns and constraints live in `store/models.py` and `alembic/versions/`. Adding a column that does not change product intent does not require a Northstar edit. Adding a table, vendor, universe, or page does.
+Table **purpose** lives here. Columns and constraints live in `store/models.py` and `alembic/versions/`. Edit this file **first** for a new vendor, universe or page, or a change in what a stored number means. A column, or a table that serves a feature already contracted here, needs only the migration, the model and the plan; add the table to the list below in the same PR.
 
 Keep vendor payloads out of hot tables. Polymarket `raw` JSONB is the exception.
 
@@ -192,7 +192,7 @@ Keep vendor payloads out of hot tables. Polymarket `raw` JSONB is the exception.
 | Identity | `instrument`, `universe`, `universe_member` | Tickers; `tape` / `valuation` / `watchlist` (later `gems`). `sector` = approximate GICS from the SEC SIC code (`config/sic_sectors.yaml`), `industry` = SEC `sicDescription` |
 | Market | `bar_daily`, `quote_latest`, `bar_intraday` | Daily history, delayed last, 5m for tape ∪ watchlist only |
 | Macro | `macro_series`, `macro_observation`, `odds_snapshot`, `regime_snapshot` | FRED prints; Polymarket implied yes keyed by catalog slot; daily growth / inflation / policy / volatility classification from stored FRED |
-| Fundamentals | `metric_ttm`, `metric_fy` | Point-in-time TTM and fiscal-year facts from SEC companyfacts (no `financial_fact` warehouse). `metric_ttm.source` is `sec` or `yahoo` (curated foreign filers only, labeled vendor data). TTM net income and equity feed P/E, P/B, ROE for banks. FY is for growth, accrual, gems — not an on-screen F/Z |
+| Fundamentals | `metric_ttm`, `metric_fy` | Point-in-time TTM and fiscal-year facts from SEC companyfacts (no `financial_fact` warehouse). `metric_ttm.source` is `sec` or `yahoo` (curated foreign filers only, labeled vendor data). TTM net income and equity feed P/E, P/B, ROE for banks. FY is for growth, accrual, gems |
 | Derived | `valuation_daily`, `rrg_point`, `return_stats`, `risk_stats`, `opportunity_score`, `score_exclusion`, `quant_score` | Python → Postgres; the writer never computes these. `score_exclusion` lists valuation members kept out of the ranking by a data-quality rule, with the numbers behind it. `risk_stats` is per-name vol / downside vol / beta / drawdown from adjusted closes. `quant_score` holds a gem flag and ratio snapshot; legacy `f_score` / `z_score` columns stay NULL |
 | News / calendar | `news_item`, `event_item`, `policy_item` | RSS headlines plus Finnhub `wire` / `company` rows (`summary` nullable, `query` = ticker for company); YAML catalysts (FOMC/CPI/PCE/NFP/GDP/JOLTS/speeches/minutes/Beige Book/ISM/Treasury/central banks) + Finnhub earnings; official Fed Board RSS (speech/statement/minutes/testimony excerpts) |
 | Agent | `evidence_pack`, `outlook_report`, `opportunity_memo`, `job_run` | Pack JSONB, briefs, memos, run log |
@@ -218,25 +218,27 @@ All of this is Python → Postgres. The writer never computes a multiple. Weight
 valuation universe → data-quality filters → sleeve scores → rank → writer on top 15–25
 ```
 
-Sleeves in `analytics/scores.py` are a **sort key**, not the grid: Cheap 0.30 (1 − own 5y EV/EBITDA percentile), Quality 0.25 (FCF margin and FCF yield), Change 0.20 (1y EBITDA growth), Setup 0.15 (63-session return), minus Risk (trap + net-debt/EBITDA vs 8x). Value trap = cheap + falling EBITDA. **Insider is omitted from the UI** until Form 4; do not display the stub 0.5. Accrual (CFO > net income from `metric_fy`) is a yes/no/unavailable **badge**, not a sleeve.
+Sleeves in `analytics/scores.py` are a **sort key**, not the grid: Cheap 0.30 (1 − own 5y EV/EBITDA percentile), Quality 0.25 (FCF margin and FCF yield), Change 0.20 (1y EBITDA growth), Setup 0.15 (12-1 momentum: 12 months, skipping the last), minus Risk (trap + net-debt/EBITDA vs 8x). Value trap = cheap + falling EBITDA. **Insider is omitted from the UI** until Form 4; do not display the stub 0.5. Accrual (CFO > net income from `metric_fy`) is a yes/no/unavailable **badge**, not a sleeve.
 
 **Desk metrics (the product language).** Every recommendation row is multiples, yields, growth, leverage, cash conversion:
 
 - EV/EBITDA and own 5y percentile (`valuation_daily`)
-- FCF yield (TTM FCF / EV) and FCF margin
+- FCF yield (TTM FCF ÷ EV) and FCF margin. FCF is after interest while EV includes debt, so the yield reads low for indebted names; the effect on the rank was measured on 2026-12-24 and is small (decision_layer_plan, "FCF yield basis")
 - EBITDA YoY; revenue YoY from FY when present
 - Net debt / EBITDA
 - Trap badge
 
 Do not show sleeve unit-ranks (0–1) as the primary columns once those fields are on the API. Interest coverage ships with stored `InterestExpense`.
 
-**Bank read (Phase 1.15).** Banks are flagged in `valuation.foreign_filers` (and later by SIC). EV/EBITDA, the 5y percentile, the Opportunities rank and the Merton bucket do not apply to them. Instead they show P/E (market cap ÷ TTM net income), P/B (market cap ÷ latest equity) and ROE (TTM net income ÷ average equity), each with its as-of date and source. `analytics/bank.py`. Not a sleeve and not a rank input.
+**P/E (contracted 2026-12-24).** Shown on Ticker and Compare for every name, never a sleeve or a rank input. Two numbers, each labeled: price ÷ TTM GAAP earnings (market cap ÷ TTM net income) and, where EPS estimates are stored, price ÷ consensus EPS for the current and next fiscal year (vendor data, with its as-of). A loss reads "n/m", never a negative multiple. TTM net income includes one-off and investment gains, and the label says GAAP.
 
-**Not product:** Piotroski F-Score and Altman Z. Do not show them, pack them, or feed F into quality. Do not hard-cut F ≥ 7. Nothing computes them: the Piotroski / Altman modules were removed (2026-10-29) and the legacy `quant_score` columns are written NULL. Gem candidate flag uses yaml thresholds (cap band, revenue growth, FCF yield, D/E); fail negative book equity. Insider ownership is not required until Form 4.
+**Bank read (Phase 1.15).** Banks are flagged in `valuation.foreign_filers` (and later by SIC). EV/EBITDA, the 5y percentile, the Ideas rank and the Merton bucket do not apply to them; they show P/E, P/B and ROE with as-of date and source. `analytics/bank.py`. Not a rank input.
 
-**Equity-implied credit bucket (Phase 1.11).** Merton / KMV distance to default (DD) from stored inputs: market cap (close × TTM shares), 1y equity vol from adjusted closes, default point F = (current liabilities − current deferred revenue) + ½ (total liabilities − current liabilities) from the latest 10-Q/10-K instant, r = DGS1, T = 1y. DD is placed on the median DD of each rating bucket in a reviewed calibration set (`config/credit_calibration.yaml`: ticker, bucket, as-of, source), and the output is the **implied bucket** plus that bucket's ICE BofA OAS from FRED. The bp figure is the bucket's market quote, not a per-name spread, and a DD below the CCC anchor reads "below CCC". The page always shows E, F, σ and DD beside the bucket. Raw N(−DD) is not shown: it prices investment grade at ~0bp (the credit-spread puzzle). Excluded: the Financials and Real Estate sectors plus `exclude_tickers` (captive finance, custody) in the yaml; this also drops payment networks, and narrowing the cut to banks / insurers / REITs by industry is a follow-up. This is not an F/Z return: every input is visible, and the output is a bucket on a market curve, not an unlabeled score. It is never a rank input or a sleeve.
+**Gem candidate flag** uses yaml thresholds (cap band, revenue growth, FCF yield, D/E) and fails negative book equity. Insider ownership is not required until Form 4. F-Score / Altman Z: see §2; legacy `quant_score` columns stay NULL.
 
-**Options read (Phase 1.12).** From stored chains: 30d ATM IV (interpolated across expiries), IV ÷ 1y realized vol, put/call by volume and by OI, 25-delta skew proxy (IV at 90% vs 110% moneyness), term structure (front vs ~3m IV), expected move to the next earnings date (front straddle mid ÷ spot). IV is recomputed from bid/ask mid with Black-Scholes on the out-of-the-money side only; zero-bid and wide quotes (spread > ½ mid, 10c floor) fall back to a same-session trade or are dropped, as are prices that rise moving away from spot and strike-neighbour IV outliers. Interpolation across expiries is linear in total variance. The expected move is read only when earnings are within 45 days. IV rank / percentile shows only after 252 stored sessions. Market panel: VIX ÷ VIX3M (above 1 = inverted), VIX / VVIX / SKEW with 1y percentile, Cboe put/call by product with 1y percentile and the equity 10-day mean.
+**Equity-implied credit bucket (Phase 1.11).** Merton / KMV distance to default from stored inputs, placed on the median DD of each rating bucket in a reviewed calibration set (`config/credit_calibration.yaml`). Output is the **implied bucket** plus that bucket's ICE BofA OAS: the bucket's market quote, not a per-name spread. Below the CCC anchor it reads "below CCC". The page always shows E, F, σ and DD beside it, and never raw N(−DD). Financials, Real Estate and `exclude_tickers` are out; the sector-wide cut also drops payment networks. Never a rank input or a sleeve. Formula: `analytics/credit.py`.
+
+**Options read (Phase 1.12).** From stored chains: 30d ATM IV, IV ÷ 1y realized vol, put/call by volume and OI, skew (IV at 90% vs 110% moneyness), term structure, and expected move to earnings (only within 45 days; it covers the whole span to that expiry). IV is recomputed from quotes, never Yahoo's. IV rank / percentile shows only after 252 stored sessions. Market panel: VIX ÷ VIX3M (above 1 = inverted), VIX / VVIX / SKEW and Cboe put/call by product with 1y percentiles, plus the equity put/call 10-day mean. Quote filters and interpolation: `analytics/options.py`.
 
 **Pre-trade read and risk flags (contracted 2026-11-08).** Read-time from stored rows; no new table. Each row is named numbers with as-of and source; the comparison is the name's sector median (and own 5y history where stored). Banks show P/E, P/B, ROE in the valuation row. Risk flags are rules with thresholds in `config/risk_flags.yaml` (e.g. net debt / EBITDA, interest cover, debt due in 12 months vs cash + FCF, dilution 1y, accrual "no", implied bucket at or below B, earnings within 10 sessions, stale TTM, an active `score_exclusion` rule, a tripped thesis trigger). A flag states the rule and the number. Flags are not summed, weighted or ranked. `analytics/risk_flags.py`.
 
@@ -249,6 +251,8 @@ Do not show sleeve unit-ranks (0–1) as the primary columns once those fields a
 **Book risk (contracted 2026-11-08).** From 1y of adjusted daily log returns: covariance shrunk with Ledoit-Wolf toward constant correlation; current vol per name as EWMA (λ = 0.94) beside 1y vol. Portfolio vol, 1-month 95% VaR (parametric and historical on overlapping 21-day returns of today's weights) and 97.5% expected shortfall; Euler risk contribution per position (wᵢ(Σw)ᵢ / σₚ); sector weights; top correlated pairs. Stress: historical replay of today's weights over windows in `config/stress_scenarios.yaml`, and factor shocks (SPY, rates via TLT, dollar via UUP) from 1y regression betas with shock sizes in the same file. A name with less than a year of history uses its sector ETF as proxy and says so. Sizing limit = largest position whose 1-month 95% loss fits the operator's loss budget (% of NAV, yaml). The what-if recomputes the same read with a hypothetical cash-funded add. No Sharpe on the primary view (a trailing 1y Sharpe on one book is noise). `analytics/portfolio_risk.py`.
 
 **Thesis triggers (contracted 2026-11-08).** Fixed menu: price below a level, close below 200d SMA, drawdown from entry, net debt / EBITDA above, EBITDA 1y below zero, consensus EPS down over 30d by more than a level, implied credit bucket at or below a bucket, horizon date reached. A nightly job evaluates them after risk / credit / estimates and records state and `fired_at`. Free-text-only theses are allowed but carry no trigger state. A **pillar** is one claim bound to a stored metric and a direction (e.g. EBITDA margin, up); the read shows its entry value beside today's, with as-of dates, and no score. Evidence against the thesis is listed first. No target, stop or conviction grade.
+
+**Operator scenarios (contracted 2026-12-24).** On Ticker, the operator enters up to four cases (e.g. stress / bear / base / bull): EPS or FCF per share at a horizon year, and the multiple paid then. Python returns the implied annual return from today's stored price, beside the Treasury yield of the nearest stored tenor, plus the break-even EPS that only matches that yield. Dividends are ignored and the row says so. No default assumptions, no probability weights, no single "fair value". Read-time and not persisted in v1. Never enters the evidence pack, the writer, memos, the Ideas rank or risk flags. `analytics/scenarios.py`.
 
 **Correlation / lead-lag:** 63-session corr on sector ETFs; lags −5…+5. `analytics/corr.py`. Default finding is usually same-day — still show it so the brief cannot invent leadership.
 
@@ -278,47 +282,31 @@ Unattended local = `cron` / `launchd` → Python job → Anthropic or Gemini (of
 - Post-check: every ticker and every `%` / yield in the output must appear in the pack; CPI YoY and weekly claims must be covered when present; §10.1 fields must pass `validate_brief_fields` (length, sequence, levels, scenario outcomes) — otherwise fail the job and keep yesterday’s report (`agent/citations.py`)
 - Prompt version stored on the row
 - Opportunities: one memo schema `{why_scored, what_10q_changed, invalidation, caveats}` per top name, packed from desk metrics. The UI shows the stored memo; a browser-built desk summary is only the fallback when no memo exists. `what_10q_changed` is `unavailable` until filing excerpts exist; do not ask the model to invent a 10-Q change
-- Later recommendation cards: three zones (header, desk snapshot, book impact if holdings exist). Python owns the snapshot numbers. No entry/target/stop on the card. No F-score or Z in the pack. Citation check still gates prose.
+- Later recommendation cards: three zones (header, desk snapshot, book impact if holdings exist). Python owns the snapshot numbers. No entry/target/stop on the card. Citation check still gates prose.
 
 **Do not** give the model tools to fetch live prices. Do not wrap LangChain. Call `anthropic` / `google-genai`, not raw HTTP.
 
 ### 10.1 Outlook narrative structure
 
-The Outlook brief must provide structured, actionable analysis — not merely event narration. The following sections are required in the JSON output and markdown rendering:
+The brief is structured, actionable analysis, not event narration: mechanisms over numbers, cross-asset links, branching outcomes with thresholds. What each section must contain is in `agent/prompts.py` (`SYSTEM_PROMPT`); field names are in `agent/brief.py`. Contracted sections:
 
-**Core sections (required):**
+- **Core:** `tldr`, `what_happened`, `current_positioning`, `drivers`
+- **Scenarios:** `watch_today` (`{catalyst, outcome_bullish, outcome_bearish, threshold}` per next catalyst), `invalidation` (explicit thresholds)
+- **Deep:** `macro_deep`, `market_deep`, `policy_deep`, and `geopolitical_deep` only when market-relevant
+- **Backward compat:** `conclusions` (Printed / Tape / Next), `calendar`
 
-- `tldr`: 1-2 sentence synthesis of regime + primary catalyst + market direction. Not a summary, a takeaway.
-- `what_happened`: 3-5 sentences explaining yesterday's cross-asset move as a mechanism. Which asset led? What followed? Use packed `co_moves` and `outliers` to identify rotation/deleveraging/carry stories. Numbers are evidence for causality.
-- `current_positioning`: 3-4 sentences on where key spreads (2s10s, HY-IG, DXY, breakevens, fed_vs_2y_bp, gold, EM FX if present) sit relative to recent ranges. Use `judgment.tensions` to frame fragility. Include specific levels and cross-asset signals (e.g., gold rallying with equities = fiscal hedge, not flight-to-quality).
-- `drivers`: 3-5 sentences distinguishing scheduled events (`watch.role=printed`) from ongoing forces (odds shifts, geopolitical premium, liquidity conditions, curve dynamics). If the move preceded the catalyst, say so.
-
-**Scenario planning (required):**
-
-- `watch_today`: Array of structured scenarios for each `watch.role=next` catalyst. Each includes `{catalyst, outcome_bullish, outcome_bearish, threshold}`. Branching logic: if CPI > consensus, what happens to 2Y vs 10Y? To equities? Use `judgment.invalidation` to bound scenarios.
-- `invalidation`: Explicit triggers that would break the current read. Include thresholds (e.g., "10Y breaking 4.80% sustained" or "payrolls < 150k with rising claims"). Use packed `judgment.invalidation` + extend with market-structure triggers.
-
-**Deep sections (required, 4-6 sentences each):**
-
-- `macro_deep`: Curve (2s10s, real_10y, fed_vs_2y_bp), inflation gap (breakeven_10y vs CPI/PCE YoY), employment (PAYEMS print_change, UNRATE, ICSA weekly), FX & commodities (DXY direction, gold vs real yields, oil for inflation/geopolitics, copper for industrial demand), fiscal (GFDEGDQ188S), global context (ECB/BOJ/PBOC rates, major international indices if diverging). Narrate regime, not just levels.
-- `market_deep`: Risk-On score + factors, HY vs IG (OAS), odds top_outcome with implied_yes, cross-asset positioning (DXY transmission to EM/commodities/carry), RRG quadrant shifts, international divergence (EEM, Nikkei, DAX, HSI vs SPY). Contrast front-end (DGS2/Fed odds) with long-end (DGS10/DGS30/breakevens). Explain what the market is pricing.
-- `policy_deep`: Synthesize `policy_comms` (stance, speaker, tensions) and `policy_items` excerpts. What is the Fed/ECB/BOJ watching? Where is the next inflection? Use packed odds to quantify market expectations.
-- `geopolitical_deep`: (optional, only if relevant) Energy infrastructure (oil supply/demand, refining capacity, natural gas/LNG), trade policy (active tariff disputes, supply chain shifts), geopolitical risk premium (conflicts affecting shipping/commodities/safe havens). Systematic approach: use news items, Fed/Treasury commentary, cross-asset correlations. Distinguished structural vs transient risk. Omit if not market-relevant.
-
-**Meta (required for backward compat):**
-
-- `conclusions`: Three bullets (Printed / Tape / Next) for audit trail. Keep existing logic.
-- `calendar`: Structured array with `{date, time, event, consensus, prior, source}` for next sessions' tests.
-
-**Rendering principles:**
-
-1. Synthesis over narration: explain mechanisms, not just report numbers
-2. Cross-asset connections: how does policy affect markets affect economy?
-3. Forward scenarios: give the reader branching outcomes with explicit thresholds
-4. Hierarchical structure: TL;DR → What Happened → Drivers → Watch Today → Deep Dive → Invalidation
-5. Actionability: every section answers "so what?" for a market professional
+Order on screen: TL;DR → What happened → Positioning → Drivers → Watch today → Deep dives → Invalidation → Calendar.
 
 **Citation rules remain:** every ticker, `%`, and yield must appear in the pack. New fields (`tldr`, `what_happened`, `current_positioning`, `drivers`, `watch_today`) must pass the same citation checks as existing fields.
+
+### 10.2 Ad-hoc research (coding agent, operator-invoked)
+
+One-off questions ("sell X to buy Y?") are answered by a coding agent in a session, not by the product. This mode is outside the writer's rules on purpose: it may read public web pages and use judgment. Its limits:
+
+- Start from stored numbers with their as-of; every outside number carries its URL and date.
+- Label what is data, what is consensus and what is the agent's judgment. Scenario values are allowed here.
+- Output goes to `data/research/<topic>-<date>/` (gitignored). It never writes to Postgres and never feeds the pack, Outlook, memos or the Ideas rank.
+- A stored-data defect found on the way goes to `decision_layer_plan.md`, not only into the report.
 
 ---
 
@@ -339,6 +327,7 @@ GET /portfolio  PUT /portfolio                      (contracted 2026-11-08)
 POST /portfolio/holdings  PATCH|DELETE /portfolio/holdings/{ticker}
 GET /portfolio/what-if?ticker=&amount=
 GET /thesis/{ticker}  PUT /thesis/{ticker}  POST /thesis/{ticker}/evidence|close
+POST /ticker/{ticker}/scenarios                      (contracted 2026-12-24; computes, writes nothing)
 GET /search?q=
 GET /freshness
 GET /health
@@ -352,7 +341,7 @@ GET /health
 
 These are contracted or sketched and are **not** implemented. Do not add them unless this file is updated first (pull the item out of this list into the current phase).
 
-**Pulled in and shipped (2026-10-31 → 2026-11-03, PRs #17–#21):** peer comps on the Ticker page and the FRED credit curve (1.10), equity-implied credit bucket (1.11), Yahoo option chains + vol indices + Cboe put/call (1.12), Kalshi index ranges + CFTC positioning (1.13), street EPS revisions + FINRA short interest (1.14). Order and checks: `decision_layer_plan.md`.
+Shipped phases are listed in `decision_layer_plan.md`, not here.
 
 **Decision layer (next phases)**
 
@@ -363,7 +352,6 @@ These are contracted or sketched and are **not** implemented. Do not add them un
 - No Gems universe membership or Yahoo gems ingest (`is_gem_candidate` on `quant_score` is a flag only)
 - No recommendation rows or three-zone cards
 - No 13F institutional accumulation
-- Piotroski / Altman are **out of product** — do not pull them back in as UI, rank, or pack fields
 
 **Still out**
 
@@ -389,4 +377,4 @@ These are contracted or sketched and are **not** implemented. Do not add them un
 
 ## 14. What “good” looks like
 
-A weekday morning you open Outlook and see the structured brief (TL;DR first) whose sources table matches Postgres. CPI/PCE are YoY/MoM with print dates, not index levels. 10Y, 2s10s, breakevens, real yields, and funds-vs-2Y are pack facts. Live 10Y and sector tape agree with Yahoo delayed. Dynamics does not claim a leader that lead-lag says is same-day. Valuation percentiles match a spot-check of EV/EBITDA vs history; FCF yield and ND/EBITDA on that row match TTM ÷ EV. Opportunities #1 is cheap-or-improving **and** not a collapsing-EBITDA trap, readable from EV/EBITDA, 5y %ile, FCF yield, ND/EBITDA, and EBITDA 1y — no F-score or Z on the row. Watchlist charts are TradingView. Nothing required a web search by the model.
+A weekday morning you open Outlook and see the structured brief (TL;DR first) whose sources table matches Postgres. CPI/PCE are YoY/MoM with print dates, not index levels. 10Y, 2s10s, breakevens, real yields, and funds-vs-2Y are pack facts. Live 10Y and sector tape agree with Yahoo delayed. Dynamics does not claim a leader that lead-lag says is same-day. Valuation percentiles match a spot-check of EV/EBITDA vs history; FCF yield and ND/EBITDA on that row match TTM ÷ EV. Opportunities #1 is cheap-or-improving **and** not a collapsing-EBITDA trap, readable from EV/EBITDA, 5y %ile, FCF yield, ND/EBITDA, and EBITDA 1y. Watchlist charts are TradingView. Nothing required a web search by the model.
