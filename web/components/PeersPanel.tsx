@@ -32,6 +32,7 @@ export function PeersPanel({ peers }: { peers: TickerPeers | null }) {
                 <th className="px-2 py-1.5 text-right font-normal">Mkt cap</th>
                 <th className="px-2 py-1.5 text-right font-normal">EV/EBITDA</th>
                 <th className="px-2 py-1.5 text-right font-normal">5y %ile</th>
+                <th className="px-2 py-1.5 text-right font-normal">P/E</th>
                 <th className="px-2 py-1.5 text-right font-normal">FCF yld</th>
                 <th className="px-2 py-1.5 text-right font-normal">ND/EBITDA</th>
                 <th className="px-2 py-1.5 text-right font-normal">EBITDA 1y</th>
@@ -86,6 +87,7 @@ function Row({ row, median = false }: { row: PeerRow; median?: boolean }) {
       <Num value={fmtUsd(row.market_cap)} />
       <Num value={fmtMultiple(row.ev_ebitda)} />
       <Num value={fmtNumber(row.pctile_5y, 0)} />
+      <Num value={fmtMultiple(row.pe)} />
       <Num value={fmtPct(row.fcf_yield)} />
       <Num value={fmtMultiple(row.nd_ebitda)} />
       <Num value={fmtSignedPct(row.ebitda_growth_1y)} tone={signedClass(row.ebitda_growth_1y)} />

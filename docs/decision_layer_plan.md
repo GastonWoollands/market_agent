@@ -42,10 +42,10 @@ This file is **not** the product contract. If intent, sources, universes, pages,
 | 1.13 | Kalshi + CFTC | **Done** (PR #20) | S&P / Nasdaq range distribution, Fed + recession beside Polymarket; TFF positioning |
 | 1.14 | Short interest + estimate revisions | **Done** (PR #21) | FINRA short interest + days to cover (all stored names); Yahoo EPS revisions (watchlist ∪ top 25). No targets |
 | 1.15 | Foreign filers (US-listed ADRs) + bank read | **Done** (branch `feat/foreign-filers`) | Curated 20-F / 6-K filers in USD join B; Yahoo quarters as labeled vendor TTM; TTM net income + equity; P/E, P/B, ROE for banks |
-| 1.17 | Ticker pre-trade read + risk flags + consolidation | Contracted 2026-11-08 | Seven rows, warnings-only color, four collapsible sections. No new data |
+| 1.17 | Ticker pre-trade read + risk flags + consolidation | **Done** (branch `feat/pretrade-read`) | Seven rows with relations, three-state flags, cross-reads, four collapsible sections. No new data |
 | 1.18 | SBC, debt maturities, earnings for every stored name | Contracted 2026-11-08 | SEC tags + Finnhub per-day calendar; FCF − SBC shown, rank unchanged until measured |
 | 1.19 | Reverse DCF (implied growth) | Contracted 2026-11-08 | After 1.18 (needs SBC). Growth rate only, r grid 8/9/10% |
-| 1.20 | P/E for every name + operator scenarios | Contracted 2026-12-24 | P/E is display only and can ship with 1.17 (net income stored for 961 of 964 members). Scenarios after 1.17 |
+| 1.20 | P/E for every name + operator scenarios | **P/E done** (branch `feat/pretrade-read`); scenarios contracted | P/E is display only, on Ticker, Compare and the peer table. Scenarios next |
 | R1 | Score validation (research) | Contracted 2026-11-08 | Quintile forward returns + IC of the Ideas rank; decides whether the rank shows in the pre-trade read |
 | 2 | Gems universe D | Not started | Flag only on B; membership + Yahoo gems later. No F-score gate |
 | 3 | Book + pre-trade risk + what-if | Contracted 2026-11-08 | Holdings, risk contribution, VaR / ES, stress, sizing limit, "add X for $N". Needs `launchd` |
@@ -56,7 +56,7 @@ This file is **not** the product contract. If intent, sources, universes, pages,
 | 6 | Recommendation writer | Not started | Pack desk metrics + citation gate; Python fills snapshot |
 | 7 | Three-zone cards + Gems tab | Not started | Schema/`api.ts` before components. No F/Z drawer |
 
-Last tracker update: 2026-11-08 (pre-trade contract).
+Last tracker update: 2026-12-25 (Phase 1.17).
 
 ---
 
@@ -538,6 +538,8 @@ Outlook pack integration of 1.10–1.14 (2026-11-03 review item 1) is still unsc
 
 **Operator check:** `/t/MSFT` reads in one screen; `/t/CRWV` shows the stale / outside-universe flags; a bank shows P/E, P/B, ROE in the valuation row; no green anywhere in the read.
 
+**Shipped 2026-12-25** (operator asked for investment-manager depth, so relations and cross-reads were added to the contract, Northstar §9): `analytics/{relations,cross_reads,risk_flags,multiples,phrasing}.py`, `config/risk_flags.yaml`, `api/pretrade.py`, `PreTradeRead.tsx`. Rules that need 1.18 (maturities) or 3.6 (theses) are not stubbed. Found on the way: relative returns compared a name's last bars with SPY's own last bars even when the dates differed (fixed); 17 of 957 members have a stored multiple older than their newest quarter, which the read now says (a `compute_valuation` run clears it).
+
 ### Phase 1.18 — SBC, debt maturities, earnings for every stored name
 
 1. `ingest/sec/parse.py`: `ShareBasedCompensation` (synonym `AllocatedShareBasedCompensationExpense`), YTD-differenced like CFO → `metric_ttm.sbc`; `LongTermDebtMaturitiesRepaymentsOfPrincipalInNextTwelveMonths` / `…InYearTwo` from the latest 10-K. Migration for the columns.
@@ -595,7 +597,7 @@ Rebuild monthly Ideas scores from stored history with a **reporting lag** (TTM u
 | Entry / target / stop on the card | Read as advice even when Python-filled. Street price targets were allowed as vendor data, then dropped from 1.14 (2026-11-03) |
 | Sleeve unit-ranks as the primary Opportunities columns | After 1.5 the row is the named metrics |
 | Hard-cut F ≥ 7 | Throws away the middle of the universe |
-| P/E, P/B | Facts not stored; EV/EBITDA + FCF yield match this universe (interest coverage moved to Phase 1.7) |
+| P/E, P/B as rank inputs | EV/EBITDA + FCF yield match this universe. P/E is shown for every name since 1.20; P/B for banks only |
 | 13F institutional accumulation | 45-day lag, sparse on small-caps |
 | Insider ownership > 10% | Needs DEF 14A; Form 4 net-buy is the substitute |
 | Redis / GraphQL / FMP / Polygon | Not needed for one operator |
@@ -700,6 +702,7 @@ Do not start Phase 7 until packs exist. Do not start a PR to “fix F-score for 
 | 2026-10-31 | Phases 1.6–1.9 added after a single-name deep-dive exposed TTM / debt defects. Northstar: Ticker + Compare pages; interest coverage in scope. |
 | 2026-10-31 | Phase 1.6 merged (PR #13). Phase 1.7: SIC sectors, `risk_stats`, EBIT / interest TTM, additive partial `ingest_sec`. |
 | 2026-10-31 | Phase 1.7 merged (PR #14). Phase 1.8: Ticker + Compare pages and APIs; facts refreshed for non-members. |
+| 2026-12-25 | Phase 1.17 + P/E of 1.20 built: pre-trade read with relations, cross-reads and three-state flags |
 | 2026-12-24 | Northstar audit: P/E shown for every name (not ranked), operator scenarios, ad-hoc research mode (§10.2), lighter contract process (§8); Setup corrected to 12-1; duplicated formula and prompt detail removed. FCF yield basis measured. |
 | 2026-12-24 | Pre-trade contract refined after reviewing `anthropics/financial-services` (not installed; ideas only): thesis pillars + evidence log (3.6), pre-earnings "what to watch" row (1.17), model-integrity tests (1.19). Reverse DCF corrected to unlevered cash flow: stored FCF is after interest and was being set against EV. |
 | 2026-11-08 | Pre-trade contract: Northstar §1/§2/§3/§6/§8/§9/§11/§12/§13 + AGENTS.md. Phases 1.17 (pre-trade read), 1.18 (SBC, maturities, earnings for all), 1.19 (reverse DCF), R1 (score validation), 3 expanded (risk, stress, what-if, sizing), 3.6 (thesis triggers). |

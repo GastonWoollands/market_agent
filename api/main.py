@@ -47,6 +47,7 @@ from api.options import load_market_options, load_ticker_options
 from api.outlook import outlook_from_store
 from api.peers import build_peers, load_peer_universe, self_input
 from api.positioning import load_positioning
+from api.pretrade import PreTradeRead, load_context
 from api.schemas import (
     CompareResponse,
     CreditCurveResponse,
@@ -407,13 +408,22 @@ def ticker_detail(ticker: str, db: Session = Depends(get_db)) -> TickerResponse:
     items, _missing = load_names(db, [ticker.strip().upper()], today=today)
     if not items:
         raise HTTPException(status_code=404, detail=f"{ticker.upper()} is not stored")
-    page = build_ticker(items[0], load_benchmarks(db, today=today), today=today)
+    bench = load_benchmarks(db, today=today)
+    page = build_ticker(items[0], bench, today=today)
     me = self_input(page)
+    sector = load_peer_universe(db, me.sector, today=today) if me is not None else []
     if me is not None:
-        page.peers = build_peers(me, load_peer_universe(db, me.sector, today=today))
+        page.peers = build_peers(me, sector)
     page.credit = load_ticker_credit(db, items[0], today=today)
     page.options = load_ticker_options(db, items[0].instrument.id)
     page.street = load_ticker_street(db, items[0].instrument.id)
+    page.summary = PreTradeRead(
+        items[0],
+        page,
+        sector=sector,
+        context=load_context(db, items[0], today=today),
+        bench=bench,
+    ).response()
     return page
 
 
