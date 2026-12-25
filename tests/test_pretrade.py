@@ -20,7 +20,7 @@ from analytics.relations import (
 )
 from analytics.risk_flags import FlagInputs, RiskFlags
 from api.peers import PeerInput, build_peers, self_input
-from api.pretrade import Context, PreTradeRead
+from api.pretrade import Context, PreTradeRead, is_company
 from api.schemas import TickerCredit, TickerOptions, TickerStreet
 from api.ticker import aligned_returns, build_compare, build_ticker
 from store.catalog import load_risk_flags
@@ -300,6 +300,12 @@ def test_bank_rows_use_book_and_skip_ev() -> None:
     assert labels[:3] == ["P/E TTM, GAAP", "P/B", "ROE"]
     assert "do not apply to a bank" in " ".join(read.rows[1].unavailable)
     assert isclose(page.pe[0].value, page.bank.pe)
+
+
+def test_funds_get_no_company_read_even_if_stored_as_equity() -> None:
+    assert not is_company(SimpleNamespace(ticker="SPY", asset_class="equity"))
+    assert not is_company(SimpleNamespace(ticker="XYZ", asset_class="etf"))
+    assert is_company(SimpleNamespace(ticker="MSFT", asset_class="equity"))
 
 
 def test_compare_carries_pe_and_loss() -> None:

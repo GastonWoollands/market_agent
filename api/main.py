@@ -47,7 +47,7 @@ from api.options import load_market_options, load_ticker_options
 from api.outlook import outlook_from_store
 from api.peers import build_peers, load_peer_universe, self_input
 from api.positioning import load_positioning
-from api.pretrade import PreTradeRead, load_context
+from api.pretrade import PreTradeRead, is_company, load_context
 from api.schemas import (
     CompareResponse,
     CreditCurveResponse,
@@ -417,7 +417,7 @@ def ticker_detail(ticker: str, db: Session = Depends(get_db)) -> TickerResponse:
     page.credit = load_ticker_credit(db, items[0], today=today)
     page.options = load_ticker_options(db, items[0].instrument.id)
     page.street = load_ticker_street(db, items[0].instrument.id)
-    if items[0].instrument.asset_class == "equity":  # funds and indices have no company read
+    if is_company(items[0].instrument):
         page.summary = PreTradeRead(
             items[0],
             page,

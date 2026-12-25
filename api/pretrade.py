@@ -48,7 +48,7 @@ from api.ticker import (
     split_basis_shares,
     year_ago,
 )
-from store.catalog import RiskFlagsFile, load_risk_flags
+from store.catalog import RiskFlagsFile, load_risk_flags, load_universes
 from store.repos import macro_observations, score_exclusion_map
 
 TREASURY = "DGS10"
@@ -70,6 +70,13 @@ class Context:
     treasury: float | None = None  # fraction
     treasury_as_of: date | None = None
     exclusions: tuple[str, ...] = field(default=())
+
+
+def is_company(instrument: Any) -> bool:
+    """Funds and indices get no company read. The catalog wins over the stored class: a fund
+    added through the Watchlist can be stored as equity."""
+    funds = {i.ticker for i in load_universes().tape.instruments if i.asset_class != "equity"}
+    return instrument.asset_class == "equity" and instrument.ticker not in funds
 
 
 def load_context(db: Any, item: NameInputs, *, today: date) -> Context:
