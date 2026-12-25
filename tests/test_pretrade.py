@@ -70,11 +70,15 @@ def _cross(**kwargs) -> dict:
 def test_price_attribution_multiplies_back_to_the_price() -> None:
     closes = [(date(2025, 10, 30), 100.0), (date(2026, 10, 30), 130.0)]
     read = PriceAttribution.one_year(closes, [THEN, NOW])
-    product = (1 + read.ebitda) * (1 + read.multiple) * (1 + read.debt) * (1 + read.share_count)
+    product = (
+        (1 + read.ebitda) * (1 + read.multiple) * (1 + read.equity_share) * (1 + read.per_share)
+    )
     assert isclose(product - 1, read.price)
     assert isclose(read.price, 0.30)
     assert isclose(read.ebitda, 0.25)
-    assert isclose(read.share_count, 12 / 10 - 1)  # fewer shares lift the price
+    more_debt = PriceAttribution.one_year(closes, [THEN, replace(NOW, net_debt=1200.0)])
+    assert more_debt.equity_share < read.equity_share
+    assert isclose(read.per_share, 12 / 10 - 1)  # fewer shares lift the price
 
 
 @pytest.mark.parametrize("bad", [{"net_debt": None}, {"ebitda": -5.0}, {"ebitda": 5000.0}])

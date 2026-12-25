@@ -417,13 +417,14 @@ def ticker_detail(ticker: str, db: Session = Depends(get_db)) -> TickerResponse:
     page.credit = load_ticker_credit(db, items[0], today=today)
     page.options = load_ticker_options(db, items[0].instrument.id)
     page.street = load_ticker_street(db, items[0].instrument.id)
-    page.summary = PreTradeRead(
-        items[0],
-        page,
-        sector=sector,
-        context=load_context(db, items[0], today=today),
-        bench=bench,
-    ).response()
+    if items[0].instrument.asset_class == "equity":  # funds and indices have no company read
+        page.summary = PreTradeRead(
+            items[0],
+            page,
+            sector=sector,
+            context=load_context(db, items[0], today=today),
+            bench=bench,
+        ).response()
     return page
 
 

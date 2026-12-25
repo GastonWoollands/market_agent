@@ -538,7 +538,7 @@ Outlook pack integration of 1.10–1.14 (2026-11-03 review item 1) is still unsc
 
 **Operator check:** `/t/MSFT` reads in one screen; `/t/CRWV` shows the stale / outside-universe flags; a bank shows P/E, P/B, ROE in the valuation row; no green anywhere in the read.
 
-**Shipped 2026-12-25** (operator asked for investment-manager depth, so relations and cross-reads were added to the contract, Northstar §9): `analytics/{relations,cross_reads,risk_flags,multiples,phrasing}.py`, `config/risk_flags.yaml`, `api/pretrade.py`, `PreTradeRead.tsx`. Rules that need 1.18 (maturities) or 3.6 (theses) are not stubbed. Found on the way: relative returns compared a name's last bars with SPY's own last bars even when the dates differed (fixed); 17 of 957 members have a stored multiple older than their newest quarter, which the read now says (a `compute_valuation` run clears it).
+**Shipped 2026-12-25** (the operator asked for investment-manager depth; the relations, cross-reads, three-state flags and every level in `config/risk_flags.yaml` are the coding agent's proposal, pending operator review): `analytics/{relations,cross_reads,risk_flags,multiples,phrasing}.py`, `config/risk_flags.yaml`, `api/pretrade.py`, `PreTradeRead.tsx`. Rules that need 1.18 (maturities) or 3.6 (theses) are not stubbed. Found on the way: relative returns compared a name's last bars with SPY's own last bars even when the dates differed (fixed); 17 of 957 members have a stored multiple older than their newest quarter, which the read now says (a `compute_valuation` run clears it).
 
 ### Phase 1.18 — SBC, debt maturities, earnings for every stored name
 

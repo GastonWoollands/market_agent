@@ -681,9 +681,7 @@ class SummaryMetric(BaseModel):
 
 
 class SummaryRow(BaseModel):
-    key: Literal[
-        "valuation", "cash", "balance", "trend", "expectations", "positioning", "event"
-    ]
+    key: Literal["valuation", "cash", "balance", "trend", "expectations", "positioning", "event"]
     title: str
     as_of: date | None = None
     source: str | None = None

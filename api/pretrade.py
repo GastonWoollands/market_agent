@@ -256,6 +256,7 @@ class PreTradeRead:
             desk.ev_ebitda if desk else None,
             times,
             sector=med.ev_ebitda if med else None,
+            note=f"at {desk.valuation_as_of}" if desk and desk.valuation_as_of else None,
             why=self._no_multiple(),
         )
         row.metric(
@@ -328,8 +329,9 @@ class PreTradeRead:
             return None
         return (
             f"Price {signed_pct(read.price)} since {read.start} = EBITDA {signed_pct(read.ebitda)}"
-            f" x multiple {signed_pct(read.multiple)} x net debt {signed_pct(read.debt)}"
-            f" x share count {signed_pct(read.share_count)}. Dividends excluded."
+            f" x multiple {signed_pct(read.multiple)}"
+            f" x equity share of EV {signed_pct(read.equity_share)}"
+            f" x buyback or dilution effect {signed_pct(read.per_share)}. Dividends excluded."
         )
 
     def _sector_place(self) -> str | None:
@@ -549,7 +551,10 @@ class PreTradeRead:
         side = "rose" if moved > 0 else "fell"
         text = f"FCF {usd(now.fcf)} and net debt {side} {usd(abs(moved))} over 1y"
         if out > 0:
-            return f"{text}: {usd(out)} went to buybacks, dividends, deals, leases and other uses."
+            return (
+                f"{text}: {usd(out)} went to buybacks, dividends, deals, securities purchases,"
+                " leases and other uses."
+            )
         return f"{text}: {usd(-out)} came from equity, disposals and other sources."
 
     def _bank_balance(self) -> SummaryRow:
@@ -772,6 +777,13 @@ class PreTradeRead:
         if read is not None and read.change_30d is not None:
             row.say(f"This-year consensus EPS moved {signed_pct(read.change_30d)} in 30d.")
         path = self.statements[-5:]
+        sales = [change(b.revenue, a.revenue) for a, b in zip(path, path[1:], strict=False)]
+        if len(path) == 5 and None not in sales:
+            row.say(
+                "TTM revenue change at each of the last four prints: "
+                + ", ".join(signed_pct(value) for value in sales)
+                + "."
+            )
         margins = [ratio(s.ebitda, s.revenue) for s in path]
         if len(path) == 5 and None not in margins and not self.bank:
             row.say(

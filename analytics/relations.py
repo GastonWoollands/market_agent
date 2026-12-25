@@ -50,8 +50,8 @@ class PriceAttribution:
     price: float
     ebitda: float
     multiple: float
-    debt: float
-    share_count: float
+    equity_share: float  # market cap / EV: rises when debt falls
+    per_share: float  # rises when the share count falls
 
     @classmethod
     def one_year(
@@ -79,8 +79,8 @@ class PriceAttribution:
             price=price / price_then - 1,
             ebitda=a[0] / b[0] - 1,
             multiple=a[1] / b[1] - 1,
-            debt=a[2] / b[2] - 1,
-            share_count=b[3] / a[3] - 1,
+            equity_share=a[2] / b[2] - 1,
+            per_share=b[3] / a[3] - 1,
         )
 
 
