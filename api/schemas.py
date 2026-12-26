@@ -660,6 +660,62 @@ class TickerPrice(BaseModel):
     change_1d: float | None = None
 
 
+class EarningsMultipleRow(BaseModel):
+    """One P/E. `loss` shows as n/m; `unavailable` means an input is not stored."""
+
+    basis: Literal["ttm_gaap", "consensus"]
+    label: str
+    period: str | None = None
+    earnings: float | None = None
+    value: float | None = None
+    status: Literal["ok", "loss", "unavailable"]
+    as_of: date | None = None
+
+
+class SummaryMetric(BaseModel):
+    """One named number of the pre-trade read, with the figure it is compared against."""
+
+    label: str
+    value: str
+    compare: str | None = None
+
+
+class SummaryRow(BaseModel):
+    key: Literal["valuation", "cash", "balance", "trend", "expectations", "positioning", "event"]
+    title: str
+    as_of: date | None = None
+    source: str | None = None
+    metrics: list[SummaryMetric] = Field(default_factory=list)
+    relations: list[str] = Field(default_factory=list)
+    unavailable: list[str] = Field(default_factory=list)
+
+
+class SummaryFlag(BaseModel):
+    """`unknown` = the rule could not be checked. It is never shown as clear."""
+
+    rule: str
+    label: str
+    state: Literal["fired", "clear", "unknown"]
+    severity: Literal["amber", "red"] | None = None
+    detail: str
+    as_of: date | None = None
+
+
+class SummaryCrossRead(BaseModel):
+    key: str
+    title: str
+    detail: str
+    question: str
+
+
+class TickerSummary(BaseModel):
+    """Pre-trade read: seven rows, risk flags and cross-reads. No verdict and no score."""
+
+    rows: list[SummaryRow] = Field(default_factory=list)
+    flags: list[SummaryFlag] = Field(default_factory=list)
+    cross_reads: list[SummaryCrossRead] = Field(default_factory=list)
+
+
 class TickerDesk(BaseModel):
     """Named desk metrics. `ev_basis` says whether EV is the stored daily or read-time."""
 
@@ -789,6 +845,7 @@ class PeerRow(BaseModel):
     market_cap: float | None = None
     ev_ebitda: float | None = None
     pctile_5y: float | None = None
+    pe: float | None = None
     fcf_yield: float | None = None
     nd_ebitda: float | None = None
     ebitda_growth_1y: float | None = None
@@ -925,6 +982,8 @@ class TickerResponse(BaseModel):
     price: TickerPrice | None = None
     desk: TickerDesk | None = None
     bank: TickerBank | None = None
+    pe: list[EarningsMultipleRow] = Field(default_factory=list)
+    summary: TickerSummary | None = None
     ttm: list[TickerTtmRow] = Field(default_factory=list)
     fy: list[TickerFyRow] = Field(default_factory=list)
     technicals: TickerTechnicals | None = None
@@ -942,6 +1001,7 @@ class CompareRow(BaseModel):
     identity: TickerIdentity
     price: TickerPrice | None = None
     desk: TickerDesk | None = None
+    pe: list[EarningsMultipleRow] = Field(default_factory=list)
     technicals: TickerTechnicals | None = None
     risk: TickerRisk | None = None
 

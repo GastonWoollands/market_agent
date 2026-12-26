@@ -23,9 +23,11 @@ from analytics.desk import (
     nd_ebitda,
     share_change,
 )
+from analytics.multiples import EarningsMultiple
 from analytics.risk import snapshot as risk_snapshot
 from analytics.rrg import align_pair
 from analytics.splits import ShareBasis
+from analytics.street import RevisionRead
 from analytics.technicals import indexed, relative_return, technicals
 from api.schemas import (
     CompareResponse,
@@ -33,6 +35,7 @@ from api.schemas import (
     DynamicsCorr,
     DynamicsOverlay,
     DynamicsPoint,
+    EarningsMultipleRow,
     TickerBank,
     TickerDesk,
     TickerEvent,
@@ -50,6 +53,7 @@ from store.repos import (
     adj_closes_for_instrument_ids,
     closes_for_instrument_ids,
     instrument_by_ticker,
+    latest_eps_revisions,
     latest_risk_stats,
     latest_valuation_map,
     metric_fy_history,
@@ -71,6 +75,7 @@ UNTRACKED_HINT = "Outside every universe: daily bars are not refreshed. Add it t
 LOOKBACK_DAYS = 400
 
 Series = list[tuple[date, float]]
+Returns = dict[str, float | None]
 
 
 @dataclass
@@ -91,6 +96,7 @@ class NameInputs:
     risk: Any | None = None
     events: list[Any] = field(default_factory=list)
     news: list[Any] = field(default_factory=list)
+    revisions: list[Any] = field(default_factory=list)
 
 
 @dataclass
@@ -109,6 +115,7 @@ def build_ticker(item: NameInputs, bench: Benchmarks, *, today: date) -> TickerR
         price=price,
         desk=None if item.bank else _desk(item, price),
         bank=_bank(item, price) if item.bank else None,
+        pe=earnings_multiples(item, price),
         ttm=[_ttm_row(row) for row in item.ttm],
         fy=[_fy_row(row) for row in item.fy],
         technicals=_technicals(item, bench),
@@ -152,6 +159,7 @@ def build_compare(
                 price=price,
                 # EV-based desk metrics mean nothing for a bank; Compare shows them blank.
                 desk=None if item.bank else _desk(item, price),
+                pe=earnings_multiples(item, price),
                 technicals=_technicals(item, bench),
                 risk=_risk(item, bench),
             )
@@ -218,7 +226,7 @@ def _desk(item: NameInputs, price: TickerPrice | None) -> TickerDesk | None:
     value = item.valuation if "valuation" in item.universes else None
     if latest is None and value is None:
         return None
-    split_shares = _split_basis_shares(item)
+    split_shares = split_basis_shares(item)
     shares = split_shares.get(getattr(latest, "as_of", None))
     net_debt = _num(getattr(latest, "net_debt", None))
     ebitda = _num(getattr(latest, "ebitda", None))
@@ -230,7 +238,7 @@ def _desk(item: NameInputs, price: TickerPrice | None) -> TickerDesk | None:
     multiple = _num(getattr(value, "ev_ebitda", None))
     if multiple is None and ev is not None and ebitda and ebitda > 0:
         multiple = ev / ebitda
-    prior = _year_ago(item.ttm)
+    prior = year_ago(item.ttm)
     score = item.score
     return TickerDesk(
         ttm_as_of=getattr(latest, "as_of", None),
@@ -265,6 +273,39 @@ def _desk(item: NameInputs, price: TickerPrice | None) -> TickerDesk | None:
     )
 
 
+def earnings_multiples(item: NameInputs, price: TickerPrice | None) -> list[EarningsMultipleRow]:
+    """P/E on TTM GAAP net income, then on stored consensus EPS. Display only."""
+    latest = item.ttm[-1] if item.ttm else None
+    day = getattr(latest, "as_of", None)
+    shares = split_basis_shares(item).get(day)
+    income = _num(getattr(latest, "net_income", None))
+    trailing = EarningsMultiple.of(price.close * shares if price and shares else None, income)
+    rows = [
+        EarningsMultipleRow(
+            basis="ttm_gaap",
+            label="P/E TTM (GAAP)",
+            earnings=income,
+            value=trailing.value,
+            status=trailing.status,
+            as_of=day,
+        )
+    ]
+    for read in RevisionRead.fiscal_years(item.revisions):
+        forward = EarningsMultiple.of(price.close if price else None, read.eps)
+        rows.append(
+            EarningsMultipleRow(
+                basis="consensus",
+                label=f"P/E {read.label.lower()} (consensus)",
+                period=read.period,
+                earnings=read.eps,
+                value=forward.value,
+                status=forward.status,
+                as_of=item.revisions[0].as_of,
+            )
+        )
+    return rows
+
+
 def _bank(item: NameInputs, price: TickerPrice | None) -> TickerBank | None:
     read = BankRead.from_ttm(item.ttm, price.close if price else None)
     if read is None:
@@ -282,13 +323,28 @@ def _bank(item: NameInputs, price: TickerPrice | None) -> TickerBank | None:
     )
 
 
+def aligned_returns(own: Series, bench: Series) -> tuple[Returns, Returns]:
+    """Trailing returns of both series ending on the last day they share.
+
+    Bars are not always refreshed together: a name stopped in October must not be compared
+    with the benchmark's December return.
+    """
+    shared = {day for day, _value in own} & {day for day, _value in bench}
+    if not shared:
+        return {}, {}
+    end = max(shared)
+    left, right = ([row for row in series if row[0] <= end] for series in (own, bench))
+    a, b = technicals(left, left), technicals(right, right)
+    return (a.returns if a else {}), (b.returns if b else {})
+
+
 def _technicals(item: NameInputs, bench: Benchmarks) -> TickerTechnicals | None:
     snap = technicals(item.closes, item.adj_closes)
     if snap is None:
         return None
-    spy = technicals(bench.adj.get(BENCHMARK, []), bench.adj.get(BENCHMARK, []))
     etf = bench.sector_etf.get(getattr(item.instrument, "sector", None) or "")
-    sector = technicals(bench.adj.get(etf, []), bench.adj.get(etf, [])) if etf else None
+    own_spy, spy = aligned_returns(item.adj_closes, bench.adj.get(BENCHMARK, []))
+    own_etf, sector = aligned_returns(item.adj_closes, bench.adj.get(etf, []))
     ret = snap.returns
     return TickerTechnicals(
         as_of=snap.as_of,
@@ -309,10 +365,10 @@ def _technicals(item: NameInputs, bench: Benchmarks) -> TickerTechnicals | None:
         ret_3m=ret.get("3m"),
         ret_6m=ret.get("6m"),
         ret_1y=ret.get("1y"),
-        rel_spy_3m=relative_return(ret.get("3m"), spy.returns.get("3m") if spy else None),
-        rel_spy_1y=relative_return(ret.get("1y"), spy.returns.get("1y") if spy else None),
-        rel_sector_3m=relative_return(ret.get("3m"), sector.returns.get("3m") if sector else None),
-        rel_sector_1y=relative_return(ret.get("1y"), sector.returns.get("1y") if sector else None),
+        rel_spy_3m=relative_return(own_spy.get("3m"), spy.get("3m")),
+        rel_spy_1y=relative_return(own_spy.get("1y"), spy.get("1y")),
+        rel_sector_3m=relative_return(own_etf.get("3m"), sector.get("3m")),
+        rel_sector_1y=relative_return(own_etf.get("1y"), sector.get("1y")),
     )
 
 
@@ -376,7 +432,7 @@ def _indexed_points(series: Series) -> list[DynamicsPoint]:
     return [DynamicsPoint(date=day, value=value) for day, value in indexed(series)]
 
 
-def _split_basis_shares(item: NameInputs) -> dict[date, float]:
+def split_basis_shares(item: NameInputs) -> dict[date, float]:
     """TTM share counts by as_of, on the split basis of Yahoo's closes."""
     rows = [
         (row.as_of, float(row.shares))
@@ -387,7 +443,7 @@ def _split_basis_shares(item: NameInputs) -> dict[date, float]:
     return {day: count for (day, _raw), count in zip(rows, adjusted, strict=True)}
 
 
-def _year_ago(rows: Sequence[Any]) -> Any | None:
+def year_ago(rows: Sequence[Any]) -> Any | None:
     if not rows:
         return None
     anchor = rows[-1].as_of
@@ -482,6 +538,7 @@ def load_names(
             risk=risk.get(inst.id),
             events=upcoming_events_for_ticker(db, inst.ticker, start=today),
             news=news_for_name(db, inst.ticker, _name_hint(inst.name)),
+            revisions=latest_eps_revisions(db, inst.id),
         )
         for inst in found
     ]

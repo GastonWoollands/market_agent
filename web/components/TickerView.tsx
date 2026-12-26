@@ -6,11 +6,13 @@ import { OptionsPanel } from "@/components/OptionsPanel";
 import { StreetPanel } from "@/components/StreetPanel";
 import { Panel } from "@/components/Panel";
 import { PeersPanel } from "@/components/PeersPanel";
+import { PreTradeRead } from "@/components/PreTradeRead";
 import { StaleBadge } from "@/components/StaleBadge";
 import { TradingViewChart } from "@/components/TradingViewChart";
 import { cn } from "@/lib/cn";
 import type {
   CreditCurve,
+  EarningsMultipleRow,
   TickerBank,
   TickerDesk,
   TickerRisk,
@@ -19,6 +21,7 @@ import type {
 } from "@/lib/api";
 import {
   DASH,
+  fmtEarningsMultiple,
   fmtMultiple,
   fmtNumber,
   fmtPct,
@@ -101,33 +104,38 @@ export function TickerView({ tape, credit }: { tape: TickerTape; credit: CreditC
         </button>
       </form>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {tape.bank ? (
-          <BankPanel bank={tape.bank} />
-        ) : (
-          <>
-            <DeskPanel desk={tape.desk} />
-            <SolvencyPanel desk={tape.desk} />
-          </>
-        )}
-        <TechnicalsPanel tech={tape.technicals} sectorEtf={id.sector_etf} />
-        <RiskPanel risk={tape.risk} />
-      </div>
+      <PreTradeRead summary={tape.summary} />
 
-      <PeersPanel peers={tape.peers} />
-      <OptionsPanel options={tape.options} />
-      <StreetPanel street={tape.street ?? null} />
-      <CreditImpliedPanel credit={tape.credit} />
-      <CreditCurvePanel curve={credit} highlight={tape.credit?.bucket ?? null} />
+      <Section title="Business numbers" note="solvency, dilution, TTM and fiscal-year history">
+        {tape.bank ? null : <SolvencyPanel desk={tape.desk} />}
+        <TtmTable tape={tape} />
+        <FyTable tape={tape} />
+      </Section>
 
-      {price ? (
-        <section className="h-[420px] overflow-hidden rounded border border-line">
-          <TradingViewChart symbol={id.tv_symbol} />
-        </section>
-      ) : null}
+      <Section title="Valuation and peers" note="multiples, P/E, sector table">
+        {tape.bank ? <BankPanel bank={tape.bank} /> : <DeskPanel desk={tape.desk} />}
+        <EarningsPanel rows={tape.pe} />
+        <PeersPanel peers={tape.peers} />
+      </Section>
 
-      <TtmTable tape={tape} />
-      <FyTable tape={tape} />
+      <Section title="Credit" note="equity-implied rating, rating curve">
+        <CreditImpliedPanel credit={tape.credit} />
+        <CreditCurvePanel curve={credit} highlight={tape.credit?.bucket ?? null} />
+      </Section>
+
+      <Section title="Market" note="chart, technicals, risk, options, short interest, revisions">
+        {price ? (
+          <section className="h-[420px] overflow-hidden rounded border border-line">
+            <TradingViewChart symbol={id.tv_symbol} />
+          </section>
+        ) : null}
+        <div className="grid gap-4 lg:grid-cols-2">
+          <TechnicalsPanel tech={tape.technicals} sectorEtf={id.sector_etf} />
+          <RiskPanel risk={tape.risk} />
+        </div>
+        <OptionsPanel options={tape.options} />
+        <StreetPanel street={tape.street ?? null} />
+      </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Next events">
@@ -165,6 +173,48 @@ export function TickerView({ tape, credit }: { tape: TickerTape; credit: CreditC
       </div>
       <p className="text-[12px] text-mute">Delayed research snapshot from stored data. Not advice.</p>
     </div>
+  );
+}
+
+function Section({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="group rounded border border-line">
+      <summary className="flex cursor-pointer items-baseline gap-3 px-4 py-3 hover:bg-panel">
+        <span className="text-mute group-open:rotate-90">›</span>
+        <h2 className="text-[13px] font-medium">{title}</h2>
+        <span className="text-[12px] text-mute">{note}</span>
+      </summary>
+      <div className="space-y-4 border-t border-line p-4">{children}</div>
+    </details>
+  );
+}
+
+function EarningsPanel({ rows }: { rows: EarningsMultipleRow[] }) {
+  return (
+    <Panel title="P/E" note="shown only, not a rank input · GAAP includes one-off gains">
+      <Stats>
+        {rows.map((row) => (
+          <Stat
+            key={row.label}
+            label={row.label}
+            value={fmtEarningsMultiple(row)}
+            note={
+              row.status === "unavailable"
+                ? "earnings or shares not stored"
+                : `${row.basis === "consensus" ? "Yahoo, " : ""}${row.status === "loss" ? "loss, " : ""}${row.as_of ?? DASH}`
+            }
+          />
+        ))}
+      </Stats>
+    </Panel>
   );
 }
 
