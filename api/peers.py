@@ -15,6 +15,8 @@ from datetime import date, timedelta
 from typing import Any
 
 from analytics.desk import fcf_yield, nd_ebitda
+from analytics.multiples import EarningsMultiple
+from analytics.relations import ratio
 from analytics.technicals import trailing_return
 from api.schemas import PeerPoint, PeerRow, TickerPeers
 from store.repos import (
@@ -43,6 +45,8 @@ class PeerInput:
     ret_1y: float | None = None
     vol_1y: float | None = None
     rank: int | None = None
+    pe: float | None = None
+    ebitda_margin: float | None = None
 
 
 def build_peers(
@@ -98,6 +102,7 @@ def _row(item: PeerInput, *, is_self: bool = False) -> PeerRow:
         market_cap=item.market_cap,
         ev_ebitda=item.ev_ebitda,
         pctile_5y=item.pctile_5y,
+        pe=item.pe,
         fcf_yield=item.fcf_yield,
         nd_ebitda=item.nd_ebitda,
         ebitda_growth_1y=item.ebitda_growth_1y,
@@ -119,6 +124,7 @@ def _medians(items: Sequence[PeerInput]) -> PeerRow:
         market_cap=median(lambda item: item.market_cap),
         ev_ebitda=median(lambda item: item.ev_ebitda, positive=True),
         pctile_5y=median(lambda item: item.pctile_5y),
+        pe=median(lambda item: item.pe, positive=True),
         fcf_yield=median(lambda item: item.fcf_yield),
         nd_ebitda=median(lambda item: item.nd_ebitda),
         ebitda_growth_1y=median(lambda item: item.ebitda_growth_1y),
@@ -143,12 +149,13 @@ def load_peer_universe(db: Any, sector: str | None, *, today: date) -> list[Peer
         ebitda = _num(ttm.ebitda)
         closes = [float(value) for _day, value in adj.get(instrument.id, []) if value]
         score = scores.get(instrument.id)
+        market_cap = ev - net_debt if ev is not None and net_debt is not None else None
         out.append(
             PeerInput(
                 ticker=instrument.ticker,
                 name=instrument.name,
                 sector=instrument.sector,
-                market_cap=ev - net_debt if ev is not None and net_debt is not None else None,
+                market_cap=market_cap,
                 ev_ebitda=_num(value.ev_ebitda),
                 pctile_5y=_num(value.pctile_5y),
                 fcf_yield=fcf_yield(ttm.fcf, ev),
@@ -157,6 +164,8 @@ def load_peer_universe(db: Any, sector: str | None, *, today: date) -> list[Peer
                 ret_1y=trailing_return(closes, YEAR_SESSIONS),
                 vol_1y=_num(getattr(risk.get(instrument.id), "vol_1y", None)),
                 rank=score.rank if score is not None else None,
+                pe=EarningsMultiple.of(market_cap, _num(ttm.net_income)).value,
+                ebitda_margin=ratio(ebitda, _num(ttm.revenue)),
             )
         )
     return out
@@ -185,4 +194,6 @@ def self_input(page: Any) -> PeerInput | None:
         ret_1y=getattr(page.technicals, "ret_1y", None),
         vol_1y=getattr(page.risk, "vol_1y", None),
         rank=getattr(desk, "rank", None),
+        pe=next((item.value for item in page.pe if item.basis == "ttm_gaap"), None),
+        ebitda_margin=ratio(page.ttm[-1].ebitda, page.ttm[-1].revenue) if page.ttm else None,
     )

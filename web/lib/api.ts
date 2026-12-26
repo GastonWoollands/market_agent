@@ -695,6 +695,47 @@ export type TickerPrice = {
   change_1d: number | null;
 };
 
+/** One P/E. `loss` reads "n/m"; `unavailable` means an input is not stored. */
+export type EarningsMultipleRow = {
+  basis: "ttm_gaap" | "consensus";
+  label: string;
+  period: string | null;
+  earnings: number | null;
+  value: number | null;
+  status: "ok" | "loss" | "unavailable";
+  as_of: string | null;
+};
+
+export type SummaryMetric = { label: string; value: string; compare: string | null };
+
+export type SummaryRow = {
+  key: "valuation" | "cash" | "balance" | "trend" | "expectations" | "positioning" | "event";
+  title: string;
+  as_of: string | null;
+  source: string | null;
+  metrics: SummaryMetric[];
+  relations: string[];
+  unavailable: string[];
+};
+
+/** `unknown` = the rule could not be checked. Never show it as clear. */
+export type SummaryFlag = {
+  rule: string;
+  label: string;
+  state: "fired" | "clear" | "unknown";
+  severity: "amber" | "red" | null;
+  detail: string;
+  as_of: string | null;
+};
+
+export type SummaryCrossRead = { key: string; title: string; detail: string; question: string };
+
+export type TickerSummary = {
+  rows: SummaryRow[];
+  flags: SummaryFlag[];
+  cross_reads: SummaryCrossRead[];
+};
+
 export type TickerDesk = {
   ttm_as_of: string | null;
   /** `sec` = filings; `yahoo` = vendor quarters (curated foreign filers only). */
@@ -816,6 +857,7 @@ export type PeerRow = {
   is_self: boolean;
   market_cap: number | null;
   ev_ebitda: number | null;
+  pe: number | null;
   pctile_5y: number | null;
   fcf_yield: number | null;
   nd_ebitda: number | null;
@@ -981,6 +1023,8 @@ export type TickerTape = {
   price: TickerPrice | null;
   desk: TickerDesk | null;
   bank?: TickerBank | null;
+  pe: EarningsMultipleRow[];
+  summary: TickerSummary | null;
   ttm: TickerTtmRow[];
   fy: TickerFyRow[];
   technicals: TickerTechnicals | null;
@@ -998,6 +1042,7 @@ export type CompareRow = {
   identity: TickerIdentity;
   price: TickerPrice | null;
   desk: TickerDesk | null;
+  pe: EarningsMultipleRow[];
   technicals: TickerTechnicals | null;
   risk: TickerRisk | null;
 };

@@ -32,6 +32,13 @@ export function fmtMultiple(value: number | null | undefined, digits = 1): strin
   return `${shown.toFixed(digits)}x`;
 }
 
+/** P/E for the grid: a loss is "n/m", never a negative multiple. */
+export function fmtEarningsMultiple(
+  row: { value: number | null; status: "ok" | "loss" | "unavailable" } | undefined,
+): string {
+  return row?.status === "loss" ? "n/m" : fmtMultiple(row?.value);
+}
+
 export function fmtPct(value: number | null | undefined, digits = 1): string {
   return value == null ? DASH : `${(value * 100).toFixed(digits)}%`;
 }

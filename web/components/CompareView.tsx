@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import type { CompareRow, CompareTape } from "@/lib/api";
 import {
   DASH,
+  fmtEarningsMultiple,
   fmtMultiple,
   fmtNumber,
   fmtPct,
@@ -16,12 +17,15 @@ import {
   signedClass,
 } from "@/lib/format";
 
-type Metric = {
-  label: string;
-  value: (row: CompareRow) => number | null | undefined;
-  format: (value: number | null | undefined) => string;
-  signed?: boolean;
-};
+type Metric =
+  | {
+      label: string;
+      value: (row: CompareRow) => number | null | undefined;
+      format: (value: number | null | undefined) => string;
+      signed?: boolean;
+    }
+  // Values with a state a number cannot carry ("n/m" for a loss).
+  | { label: string; text: (row: CompareRow) => string };
 
 const GROUPS: { title: string; metrics: Metric[] }[] = [
   {
@@ -43,6 +47,8 @@ const GROUPS: { title: string; metrics: Metric[] }[] = [
       { label: "Market cap", value: (r) => r.desk?.market_cap, format: fmtUsd },
       { label: "EV/EBITDA", value: (r) => r.desk?.ev_ebitda, format: fmtMultiple },
       { label: "5y %ile", value: (r) => r.desk?.pctile_5y, format: (v) => fmtNumber(v, 0) },
+      { label: "P/E TTM (GAAP)", text: (r) => fmtEarningsMultiple(r.pe.find((p) => p.basis === "ttm_gaap")) },
+      { label: "P/E next FY (consensus)", text: (r) => fmtEarningsMultiple(r.pe.find((p) => p.period === "+1y")) },
       { label: "FCF yield", value: (r) => r.desk?.fcf_yield, format: fmtPct },
       { label: "EBITDA 1y", value: (r) => r.desk?.ebitda_growth_1y, format: fmtSignedPct, signed: true },
       { label: "Revenue 1y", value: (r) => r.desk?.revenue_growth_1y, format: fmtSignedPct, signed: true },
@@ -186,6 +192,13 @@ function Group({ title, metrics, rows }: { title: string; metrics: Metric[]; row
         <tr key={metric.label} className="border-b border-line last:border-0">
           <td className="px-3 py-1.5 text-mute">{metric.label}</td>
           {rows.map((row) => {
+            if ("text" in metric) {
+              return (
+                <td key={row.identity.ticker} className="px-3 py-1.5 text-right tabular-nums">
+                  {metric.text(row)}
+                </td>
+              );
+            }
             const value = metric.value(row);
             return (
               <td

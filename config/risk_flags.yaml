@@ -1,0 +1,32 @@
+# Pre-trade read on the Ticker page (Northstar §9). Rules state a number; nothing is summed.
+# amber / red are the levels at which a flag changes color.
+
+flags:
+  # Net debt / TTM EBITDA. Net debt with EBITDA at or below zero is always red.
+  leverage: { amber: 3.0, red: 5.0 }
+  # TTM EBIT / interest expense (lower is worse).
+  interest_cover: { amber: 3.0, red: 1.5 }
+  # Share count change over a year.
+  dilution: { amber: 0.03, red: 0.10 }
+  # TTM FCF below zero is amber; red when (capex - CFO) / market cap reaches this.
+  cash_burn: { red_financing_gap: 0.05 }
+  # Equity-implied rating bucket at or below.
+  implied_credit: { amber: B, red: CCC }
+  # Short interest / shares outstanding.
+  short_interest: { amber: 0.10, red: 0.20 }
+  # Weekday sessions until the next stored earnings date.
+  earnings_near: { sessions: 10 }
+
+# Pairs of numbers that pull in different directions. Below these sizes the pair is noise.
+cross_reads:
+  growth_min: 0.05            # EBITDA growth 1y that counts as growing
+  fcf_drop: -0.05             # FCF change 1y that counts as shrinking
+  own_cheap_pctile: 25        # own 5y EV/EBITDA percentile
+  own_rich_pctile: 75
+  sector_gap_points: 30       # multiple percentile vs growth percentile, same sector
+  price_move_3m: 0.10
+  revision_90d: 0.01
+  cash_conversion_min: 0.7    # FCF / net income
+  buyback_min: -0.02          # share count change 1y
+  leverage_rise: 0.5          # turns of net debt / EBITDA over a year
+  rating_gap_buckets: 1       # implied bucket below the agency bucket

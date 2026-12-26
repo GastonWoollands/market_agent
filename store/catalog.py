@@ -365,3 +365,55 @@ class CftcFile(BaseModel):
 def load_cftc() -> CftcFile:
     with (CONFIG_DIR / "cftc_contracts.yaml").open(encoding="utf-8") as handle:
         return CftcFile.model_validate(safe_load(handle))
+
+
+class Levels(BaseModel):
+    amber: float
+    red: float
+
+
+class CashBurnRule(BaseModel):
+    red_financing_gap: float
+
+
+class BucketRule(BaseModel):
+    amber: Literal["AAA", "AA", "A", "BBB", "BB", "B", "CCC"]
+    red: Literal["AAA", "AA", "A", "BBB", "BB", "B", "CCC"]
+
+
+class EarningsNearRule(BaseModel):
+    sessions: int = Field(ge=1)
+
+
+class FlagRules(BaseModel):
+    leverage: Levels
+    interest_cover: Levels  # lower is worse
+    dilution: Levels
+    cash_burn: CashBurnRule
+    implied_credit: BucketRule
+    short_interest: Levels
+    earnings_near: EarningsNearRule
+
+
+class CrossReadRules(BaseModel):
+    growth_min: float
+    fcf_drop: float
+    own_cheap_pctile: float
+    own_rich_pctile: float
+    sector_gap_points: float
+    price_move_3m: float
+    revision_90d: float
+    cash_conversion_min: float
+    buyback_min: float
+    leverage_rise: float
+    rating_gap_buckets: int
+
+
+class RiskFlagsFile(BaseModel):
+    flags: FlagRules
+    cross_reads: CrossReadRules
+
+
+def load_risk_flags() -> RiskFlagsFile:
+    with (CONFIG_DIR / "risk_flags.yaml").open(encoding="utf-8") as handle:
+        return RiskFlagsFile.model_validate(safe_load(handle))
