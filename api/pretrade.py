@@ -221,14 +221,16 @@ class PreTradeRead:
         desk, credit = self.page.desk, self.page.credit
         tech, revision = self.page.technicals, self._revision("+1y")
         agency = credit.agency if credit else None
+        # A multiple from an older quarter must not be read against this quarter's growth.
+        old = self._old_multiple() is not None
         return CrossInputs(
             # A bank's cash flow and net debt are its deposits and loans, not its operations.
             now=None if self.bank else self.now,
             then=None if self.bank else self.then,
             ebitda_growth=self.growth,
-            own_pctile=desk.pctile_5y if desk else None,
+            own_pctile=desk.pctile_5y if desk and not old else None,
             ev_ebitda=desk.ev_ebitda if desk else None,
-            sector_multiple_pctile=self.sector_multiple,
+            sector_multiple_pctile=None if old else self.sector_multiple,
             sector_growth_pctile=self.sector_growth,
             ret_3m=tech.ret_3m if tech else None,
             eps_change_90d=revision.change_90d if revision else None,
@@ -294,20 +296,38 @@ class PreTradeRead:
         return row.done()
 
     def _old_multiple(self) -> str | None:
-        """The stored multiple was computed before the newest quarter arrived: say so."""
+        """The stored multiple rests on an older quarter than the page shows: say which and why.
+
+        `compute_valuation` needs EBITDA above zero, net debt and shares, and silently falls
+        back to the last quarter that has all three.
+        """
         desk, value, now, price = self.page.desk, self.item.valuation, self.now, self.page.price
         if desk is None or desk.ev_basis != "valuation_daily" or now is None or price is None:
             return None
         used = float(value.ebitda)
-        if now.ebitda is None or abs(now.ebitda - used) <= 0.005 * abs(used):
+        if now.ebitda is not None and abs(now.ebitda - used) <= 0.005 * abs(used):
             return None
-        text = (
-            f"EV/EBITDA, its percentile and FCF / EV date from {desk.valuation_as_of}, before"
-            f" the {now.as_of} quarter was stored (EBITDA {usd(used)}, now {usd(now.ebitda)})"
+        source = next(
+            (s for s in reversed(self.statements) if s.ebitda and abs(s.ebitda - used) < 1), None
         )
-        if desk.market_cap is not None and now.net_debt is not None and now.ebitda > 0:
+        gaps = [
+            name
+            for name, gone in (
+                ("no EBITDA", now.ebitda is None),
+                ("EBITDA at or below zero", now.ebitda is not None and now.ebitda <= 0),
+                ("no net debt", now.net_debt is None),
+                ("no share count", now.shares is None),
+            )
+            if gone
+        ]
+        quarter = f"the {source.as_of} quarter" if source else "an older quarter"
+        text = f"EV/EBITDA, its percentile and FCF / EV rest on {quarter} (EBITDA {usd(used)})"
+        if gaps:
+            return f"{text}: the {now.as_of} quarter has {' and '.join(gaps)}."
+        text += f", computed before the {now.as_of} quarter was stored"
+        if desk.market_cap is not None and now.net_debt is not None and now.ebitda:
             fresh = (desk.market_cap + now.net_debt) / now.ebitda
-            text += f": on today's figures the multiple is {times(fresh)}"
+            text += f"; with it the multiple is {times(fresh)}"
         return text + "."
 
     def _no_multiple(self) -> str:

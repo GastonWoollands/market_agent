@@ -264,6 +264,14 @@ def test_old_stored_multiple_is_called_out() -> None:
     )  # fmt: skip
     _page, read = _read(_company(valuation=value))
     assert "before the 2026-06-30 quarter was stored" in " ".join(read.rows[0].relations)
+    item = _company(valuation=value)
+    item.ttm[-1].net_debt = None
+    _page, read = _read(item)
+    text = " ".join(read.rows[0].relations)
+    assert "rest on the 2025-06-30 quarter" in text
+    assert "the 2026-06-30 quarter has no net debt" in text
+    value.pctile_5y = 5.0
+    assert "cheap_and_growing" not in {r.key for r in _read(item)[1].cross_reads}
     value.ebitda = 200.0
     _page, read = _read(_company(valuation=value))
     assert "was stored" not in " ".join(read.rows[0].relations)
