@@ -2,14 +2,20 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
+import zlib
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from zipfile import ZipFile
+from typing import BinaryIO
+from zipfile import BadZipFile, ZipFile
 
 import httpx
 
-from ingest.retry import http_get
+from ingest.retry import http_get, http_request
 from ingest.sec.errors import SecError, SecHttpError, SecParseError
 from ingest.sec.parse import (
     pad_cik,
@@ -22,16 +28,31 @@ from store.canonical import MetricTtm, SecProfile, SecTicker
 from store.settings import REPO_ROOT
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
-FACTS_ZIP_URLS = (
-    "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip",
-    "https://data.sec.gov/archives/edgar/daily-index/xbrl/companyfacts.zip",
-)
+FACTS_ZIP_URL = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip"
 FACTS_JSON_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 log = logging.getLogger(__name__)
 DEFAULT_CACHE = REPO_ROOT / "data" / "sec"
-# SEC rebuilds the bulk file nightly; an older copy silently serves stale quarters.
+# A local copy older than this never stands in for a failed download on a refresh.
 ZIP_MAX_AGE = timedelta(days=7)
+ZIP_MIN_BYTES = 1_000_000
+# A cut connection resumes where it stopped; give up after this many tries without new bytes.
+DOWNLOAD_STALLS = 5
+DOWNLOAD_TIMEOUT = 30.0
+
+
+@dataclass(frozen=True)
+class RemoteFile:
+    """What SEC says about the bulk file now. `published` is Last-Modified, epoch seconds."""
+
+    size: int
+    published: float
+    etag: str
+
+    def matches(self, path: Path) -> bool:
+        # A finished download carries SEC's date as its mtime, so no side file is needed.
+        stat = path.stat()
+        return stat.st_size == self.size and int(stat.st_mtime) == int(self.published)
 
 
 class CompanyFactsArchive:
@@ -57,8 +78,11 @@ class CompanyFactsArchive:
             name = self._names.get(key)
             if name is None:
                 continue
-            with self._zip.open(name) as handle:
-                payload = json.load(handle)
+            try:
+                with self._zip.open(name) as handle:
+                    payload = json.load(handle)
+            except (BadZipFile, zlib.error) as exc:
+                raise SecParseError(f"{padded}: damaged zip member") from exc
             if not isinstance(payload, dict):
                 raise SecParseError(f"{padded}: zip member is not an object")
             return payload
@@ -76,6 +100,7 @@ class SecClient:
         timeout: float = 60.0,
         client: httpx.Client | None = None,
         cache_dir: Path | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         ua = user_agent.strip()
         if not ua:
@@ -83,6 +108,7 @@ class SecClient:
         self._bucket = TokenBucket(rate=rate, burst=10)
         self._owns_client = client is None
         self._cache = cache_dir or DEFAULT_CACHE
+        self._sleep = sleep
         self._http = client or httpx.Client(
             timeout=timeout,
             follow_redirects=True,
@@ -107,31 +133,31 @@ class SecClient:
         payload = self._get_json(TICKERS_URL)
         return tickers_from_payload(payload, exchanges=exchanges)
 
-    def ensure_facts_zip(
-        self, *, refresh: bool = False, max_age: timedelta | None = ZIP_MAX_AGE
-    ) -> Path:
+    def ensure_facts_zip(self, *, refresh: bool = False, max_age: timedelta | None = None) -> Path:
+        """Local bulk file, downloaded only when SEC has published a different one.
+
+        When SEC cannot be reached the local copy is used, unless it is older than `max_age`.
+        """
         self._cache.mkdir(parents=True, exist_ok=True)
         path = self._cache / "companyfacts.zip"
-        usable = path.exists() and path.stat().st_size > 1_000_000
-        if usable and not refresh:
-            age = time.time() - path.stat().st_mtime
-            if max_age is None or age <= max_age.total_seconds():
+        try:
+            remote = self._remote_zip()
+            if not refresh and path.exists() and remote.matches(path):
                 return path
-        last_error: Exception | None = None
-        tmp = path.with_suffix(".zip.part")
-        for url in FACTS_ZIP_URLS:
-            try:
-                self._download(url, tmp)
-            except (SecHttpError, httpx.HTTPError) as exc:
-                last_error = exc
-                continue
-            tmp.replace(path)
+            self._download(remote, path)
             return path
-        if usable:
-            # An old local copy beats thousands of per-CIK requests; its date shows as late.
-            log.warning("companyfacts.zip download failed (%s); using the local copy", last_error)
+        except (SecHttpError, httpx.HTTPError) as exc:
+            if isinstance(exc, SecHttpError) and exc.status_code == 429:
+                raise
+            if not path.exists() or path.stat().st_size < ZIP_MIN_BYTES:
+                raise SecHttpError(f"companyfacts.zip download failed ({exc})") from exc
+            age = time.time() - path.stat().st_mtime
+            if max_age is not None and age > max_age.total_seconds():
+                raise SecHttpError(
+                    f"companyfacts.zip download failed ({exc}) and the local copy is too old"
+                ) from exc
+            log.warning("companyfacts.zip download failed (%s); using the local copy", exc)
             return path
-        raise SecHttpError(f"companyfacts.zip download failed ({last_error})")
 
     def fetch_companyfacts(self, cik: str) -> dict:
         padded = pad_cik(cik)
@@ -162,16 +188,72 @@ class SecClient:
         except ValueError as exc:
             raise SecParseError("response is not JSON") from exc
 
-    def _download(self, url: str, dest: Path) -> None:
-        self._bucket.acquire()
-        with self._http.stream("GET", url, timeout=600.0) as response:
-            self._raise_http(response)
-            with dest.open("wb") as handle:
-                for chunk in response.iter_bytes():
-                    handle.write(chunk)
-        if dest.stat().st_size < 1_000_000:
-            dest.unlink(missing_ok=True)
-            raise SecHttpError(f"{url}: zip too small")
+    def _remote_zip(self) -> RemoteFile:
+        response = http_request(self._http, self._bucket, "HEAD", FACTS_ZIP_URL, sleep=self._sleep)
+        self._raise_http(response)
+        try:
+            remote = RemoteFile(
+                size=int(response.headers["content-length"]),
+                published=parsedate_to_datetime(response.headers["last-modified"]).timestamp(),
+                etag=response.headers["etag"],
+            )
+        except (KeyError, ValueError) as exc:
+            raise SecHttpError("companyfacts.zip: size, date or etag missing") from exc
+        if remote.size < ZIP_MIN_BYTES:
+            raise SecHttpError("companyfacts.zip: too small")
+        return remote
+
+    def _download(self, remote: RemoteFile, path: Path) -> None:
+        """Fetch to a .part file, resuming cuts; replace `path` only with a complete zip."""
+        tmp = path.with_suffix(".zip.part")
+        try:
+            with tmp.open("wb") as handle:
+                self._fetch_ranges(remote, handle)
+            if tmp.stat().st_size != remote.size:
+                raise SecHttpError("companyfacts.zip: incomplete download")
+            try:
+                with ZipFile(tmp):
+                    pass
+            except BadZipFile as exc:
+                raise SecHttpError("companyfacts.zip: not a valid zip") from exc
+            os.utime(tmp, (remote.published, remote.published))
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def _fetch_ranges(self, remote: RemoteFile, handle: BinaryIO) -> None:
+        stalls = 0
+        while handle.tell() < remote.size:
+            start = handle.tell()
+            self._bucket.acquire()
+            # If-Range: SEC answers 200 (not 206) when it swapped the file meanwhile.
+            headers = {
+                "Range": f"bytes={start}-",
+                "If-Range": remote.etag,
+                "Accept-Encoding": "identity",
+            }
+            error: Exception | None = None
+            try:
+                with self._http.stream(
+                    "GET", FACTS_ZIP_URL, headers=headers, timeout=DOWNLOAD_TIMEOUT
+                ) as response:
+                    if response.status_code < 500:
+                        self._raise_http(response)
+                        if response.status_code != 206:
+                            raise SecHttpError("companyfacts.zip changed during the download")
+                        for chunk in response.iter_raw():
+                            handle.write(chunk)
+                    else:
+                        error = SecHttpError(f"HTTP {response.status_code}")
+            except httpx.HTTPError as exc:
+                error = exc
+            if handle.tell() > start:
+                stalls = 0
+                continue
+            stalls += 1
+            if stalls >= DOWNLOAD_STALLS:
+                raise SecHttpError(f"companyfacts.zip stalled at {start} bytes ({error})")
+            self._sleep(min(2**stalls, 30))
 
     def _raise_http(self, response: httpx.Response) -> None:
         if response.status_code == 429:

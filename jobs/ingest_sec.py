@@ -9,7 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from analytics.session import ET
-from ingest.sec.client import CompanyFactsArchive, SecClient
+from ingest.sec.client import ZIP_MAX_AGE, CompanyFactsArchive, SecClient
 from ingest.sec.errors import SecError, SecHttpError, SecParseError
 from ingest.sec.parse import (
     fresh_ttm,
@@ -22,6 +22,7 @@ from ingest.sec.parse import (
 from ingest.yahoo.client import YahooClient
 from jobs.foreign_filers import ForeignFilerReport, ForeignFilerSync
 from jobs.runtime import record_job
+from store.canonical import MetricTtm
 from store.catalog import CatalogInstrument, load_universes
 from store.engine import session_scope
 from store.repos import (
@@ -29,6 +30,7 @@ from store.repos import (
     instrument_by_ticker,
     instruments_in_universe,
     instruments_in_universes,
+    latest_ttm_as_of,
     prune_metric_ttm,
     replace_membership,
     universe_size,
@@ -44,7 +46,7 @@ FOREIGN_META_KEYS = tuple(ForeignFilerReport().as_meta())
 JOB_NAME = "ingest_sec"
 # Northstar: ~900 names. Revenue ≥ $1B plus usable EV/EBITDA XBRL, not a slice of a larger set.
 BAND = (700, 1000)
-# Default run: fresh per-CIK facts for every stored name; membership only changes on --rebuild.
+# Default run: fresh facts for every stored name; membership only changes on --rebuild.
 REFRESH_UNIVERSES = ("valuation", "watchlist")
 # Commit refresh writes in batches so a late 429 keeps the names already fetched.
 REFRESH_BATCH = 50
@@ -58,6 +60,7 @@ class RunPlan:
 
     mode: str  # refresh | rebuild | fy_only
     full: bool
+    reads_zip: bool = True
 
     @property
     def enforce_band(self) -> bool:
@@ -77,23 +80,23 @@ def plan_run(
     members: int,
     tickers: set[str] | None,
     limit: int | None,
-    zip_flags: bool,
+    per_cik: bool = False,
+    zip_asked: bool = False,
 ) -> RunPlan:
+    if per_cik and zip_asked:
+        raise RuntimeError("--per-cik cannot be combined with --zip / --refresh-zip")
     full = tickers is None and limit is None
     if fy_only:
-        return RunPlan("fy_only", full)
+        return RunPlan("fy_only", full, not per_cik)
     if rebuild:
-        return RunPlan("rebuild", full)
-    if zip_flags:
-        raise RuntimeError(
-            "--zip / --refresh-zip / --per-cik apply only with --rebuild or --fy-only"
-        )
+        return RunPlan("rebuild", full, not per_cik)
     if members == 0:
         raise RuntimeError(
             "valuation universe is empty — run ingest_sec --rebuild "
             "(add --tickers A,B to load only those names)"
         )
-    return RunPlan("refresh", full)
+    # A few names are quicker, and fresher, one by one than through a 1.4 GB file.
+    return RunPlan("refresh", full, zip_asked or (full and not per_cik))
 
 
 @dataclass
@@ -102,6 +105,7 @@ class Tally:
     fy_written: int = 0
     listed: int = 0
     fetch_failed: int = 0
+    refetched: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     no_cik: list[str] = field(default_factory=list)
 
@@ -133,21 +137,29 @@ def ingest(
         members=stored,
         tickers=tickers,
         limit=limit,
-        zip_flags=refresh_zip or zip_path is not None or (per_cik and not fy_only and not rebuild),
+        per_cik=per_cik,
+        zip_asked=refresh_zip or zip_path is not None,
     )
 
     tally = Tally()
     foreign: ForeignFilerSync | None = None
-    # Date of the SEC data itself: today for per-CIK JSON, the file date for a zip.
+    # Date of the SEC data itself: today for per-CIK JSON, SEC's file date for a zip.
     facts_as_of = datetime.now(UTC).astimezone(ET).date()
     with SecClient(ua) as client:
         archive: CompanyFactsArchive | None = None
-        if plan.mode != "refresh" and not per_cik:
+        if plan.reads_zip:
+            max_age = ZIP_MAX_AGE if plan.mode == "refresh" else None
             try:
-                path = Path(zip_path) if zip_path else client.ensure_facts_zip(refresh=refresh_zip)
+                path = (
+                    Path(zip_path)
+                    if zip_path
+                    else client.ensure_facts_zip(refresh=refresh_zip, max_age=max_age)
+                )
                 archive = CompanyFactsArchive(path)
                 facts_as_of = _file_date(path)
             except (SecHttpError, SecError) as exc:
+                if isinstance(exc, SecHttpError) and exc.status_code == 429:
+                    raise RuntimeError("SEC rate limited") from exc
                 log.warning("companyfacts.zip unavailable (%s); per-CIK JSON", exc)
                 tally.failures.append(f"zip: {exc}")
 
@@ -158,7 +170,7 @@ def ingest(
                 foreign = ForeignFilerSync(catalog, listed)
                 curated_ids = foreign.sync_identity(REFRESH_UNIVERSES)
             if plan.mode == "refresh":
-                _refresh_stored(client, tally, tickers=tickers, limit=limit)
+                _refresh_stored(client, archive, tally, tickers=tickers, limit=limit)
             elif plan.mode == "fy_only":
                 tally.fy_written, tally.listed = _write_fy_only(
                     client, archive, tally.failures, tickers=tickers, limit=limit
@@ -213,13 +225,22 @@ def ingest(
         "listed": tally.listed,
         "failures": tally.failures,
         "no_cik": tally.no_cik,
+        "refetched": tally.refetched,
+        "facts_source": "per_cik" if archive is None else "zip",
         "mode": plan.mode,
         "facts_as_of": facts_as_of.isoformat() if dated else None,
         **(foreign.report.as_meta() if foreign is not None else {}),
     }
 
 
-def _refresh_stored(client, tally: Tally, *, tickers: set[str] | None, limit: int | None) -> None:
+def _refresh_stored(
+    client,
+    archive: CompanyFactsArchive | None,
+    tally: Tally,
+    *,
+    tickers: set[str] | None,
+    limit: int | None,
+) -> None:
     """Fresh facts for stored names by their stored CIK. Never touches membership."""
     with session_scope() as session:
         stored = instruments_in_universes(session, REFRESH_UNIVERSES)
@@ -241,14 +262,11 @@ def _refresh_stored(client, tally: Tally, *, tickers: set[str] | None, limit: in
     for start in range(0, len(names), REFRESH_BATCH):
         with session_scope() as session:
             for instrument_id, ticker, cik in names[start : start + REFRESH_BATCH]:
-                payload = _fetch(client, None, cik, ticker, tally)
-                if not payload:
+                stored_as_of = latest_ttm_as_of(session, instrument_id, source="sec")
+                facts = _current_facts(client, archive, cik, ticker, stored_as_of, tally)
+                if facts is None:
                     continue
-                try:
-                    metric = ttm_from_facts(payload, require_quarters=True)
-                except (SecParseError, ValueError) as exc:
-                    tally.failures.append(f"{ticker}: {exc}")
-                    continue
+                payload, metric = facts
                 tally.fy_written += _write_facts(session, instrument_id, payload, metric)
                 tally.written += 1
         log.info(
@@ -257,6 +275,36 @@ def _refresh_stored(client, tally: Tally, *, tickers: set[str] | None, limit: in
             len(names),
             tally.written,
         )
+
+
+def _current_facts(
+    client, archive, cik: str, ticker: str, stored_as_of: date | None, tally: Tally
+) -> tuple[dict, MetricTtm | None] | None:
+    """One name's facts, from the bulk file unless it lacks the name or trails what is stored.
+
+    Writing prunes the periods the payload lacks, so an older file would delete a newer quarter.
+    """
+    if archive is not None:
+        # A bad bulk entry is not a failure yet: the per-CIK request below has the last word.
+        facts = _parsed(_fetch(client, archive, cik, ticker, Tally()), ticker, Tally())
+        if facts is not None:
+            metric = facts[1]
+            if stored_as_of is None or (metric is not None and metric.as_of >= stored_as_of):
+                return facts
+        tally.refetched.append(ticker)
+    return _parsed(_fetch(client, None, cik, ticker, tally), ticker, tally)
+
+
+def _parsed(
+    payload: dict | None, ticker: str, tally: Tally
+) -> tuple[dict, MetricTtm | None] | None:
+    if not payload:
+        return None
+    try:
+        return payload, ttm_from_facts(payload, require_quarters=True)
+    except (SecParseError, ValueError) as exc:
+        tally.failures.append(f"{ticker}: {exc}")
+        return None
 
 
 def _fetch(client, archive, cik: str, ticker: str, tally: Tally) -> dict | None:
@@ -432,8 +480,8 @@ def _preferred(new: str, old: str) -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
-            "Refresh SEC TTM and FY facts per CIK for stored names (default), "
-            "or rebuild the valuation universe from companyfacts.zip (--rebuild)."
+            "Refresh SEC TTM and FY facts for stored names (default), or rebuild the "
+            "valuation universe (--rebuild). Both read SEC's nightly companyfacts.zip."
         )
     )
     parser.add_argument(
@@ -441,12 +489,16 @@ def main() -> None:
         action="store_true",
         help="Screen every SEC listing and replace valuation membership (zip unless --per-cik).",
     )
-    parser.add_argument("--refresh-zip", action="store_true")
+    parser.add_argument(
+        "--refresh-zip",
+        action="store_true",
+        help="Download companyfacts.zip even when the local copy is SEC's latest.",
+    )
     parser.add_argument("--zip", dest="zip_path", help="Path to an existing companyfacts.zip")
     parser.add_argument(
         "--per-cik",
         action="store_true",
-        help="With --rebuild / --fy-only: per-CIK JSON instead of the zip (refresh always is).",
+        help="Per-CIK JSON instead of the zip (always so for a refresh with --tickers / --limit).",
     )
     parser.add_argument("--limit", type=int, help="Cap listed tickers (debug).")
     parser.add_argument(
@@ -502,6 +554,8 @@ def main() -> None:
             "fy_written": result["fy_written"],
             "failures": result["failures"],
             "no_cik": result["no_cik"],
+            "refetched": result["refetched"],
+            "facts_source": result["facts_source"],
             "source": "sec",
             "mode": result["mode"],
             **({"facts_as_of": result["facts_as_of"]} if result["facts_as_of"] else {}),

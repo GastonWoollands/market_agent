@@ -136,15 +136,15 @@ python -m jobs.ingest_sec --fy-only
 python -m jobs.compute_quant
 ```
 
-`--fy-only` reads the zip (add `--per-cik` to skip the 1.4 GB download when the local copy is older than 7 days) and does not move the Filings date.
+`--fy-only` reads the zip (`--per-cik` asks SEC name by name instead) and does not move the Filings date.
 
-`ingest_sec --rebuild` downloads `companyfacts.zip` (~1.4 GB) into `data/sec/` (gitignored) and re-downloads it when the copy is older than 7 days. Set `SEC_USER_AGENT` to a real email.
+Full runs (plain `ingest_sec`, `--rebuild`, `--fy-only`) read SEC's bulk `companyfacts.zip` (~1.4 GB) from `data/sec/` (gitignored). Each run asks SEC for the file's date and size and downloads it only when it differs from the local copy; a cut download resumes, and the local copy is replaced only by a complete zip. SEC rebuilds the file on most nights, so a filing can take a day to appear, longer over a weekend. Set `SEC_USER_AGENT` to a real email.
 
-After the first load, plain `ingest_sec` refreshes stored names only (valuation ∪ watchlist) by their stored CIK from per-CIK JSON (~20 min for ~1000 names when SEC answers fast; 2.5–3.5 h measured 2026-12-26 and 12-28 at ~10 s per file), committing every 50 names. It never changes membership: names that fall below the floor stay members, and new names never enter. Names without a CIK (ETFs, foreign filers) are listed under `meta.no_cik`, not `failures`. `--tickers` narrows the refresh to stored names; `--rebuild --tickers A,B` adds new ones. `--zip` / `--refresh-zip` / `--per-cik` need `--rebuild` or `--fy-only`. Run `--rebuild` monthly so the universe does not drift.
+After the first load, plain `ingest_sec` refreshes stored names only (valuation ∪ watchlist) by their stored CIK (measured 2026-12-28 for 966 names: 7 min with the download, under 3 min when the local file is current; a sleeping Mac pauses the run), committing every 50 names. A name the bulk file lacks, or whose newest period there is older than the stored one, is asked for on its own (`meta.refetched`), so the file never rolls a quarter back. `meta.facts_source` says `zip` or `per_cik`. It never changes membership: names that fall below the floor stay members, and new names never enter. Names without a CIK (ETFs, foreign filers) are listed under `meta.no_cik`, not `failures`. `--tickers` / `--limit` narrow the refresh to stored names and ask SEC one by one, with same-day filings; `--per-cik` does that for every name (1–8 s per file awake, so 20 min to 2 h). `--rebuild --tickers A,B` adds new names. Run `--rebuild` monthly so the universe does not drift.
 
 **Foreign filers (Phase 1.15).** Every refresh or rebuild first syncs `config/universes.yaml` `valuation.foreign_filers` (NU, DLO, VIST): each curated name is upserted with its SEC CIK and kept as a `valuation` member, and a full `--rebuild` keeps them too. The same step fills a NULL CIK for any stored valuation / watchlist name found in the SEC ticker list (`meta.cik_filled`). After the SEC pass, Yahoo quarterly statements give those names TTM points newer than their latest SEC point (`metric_ttm.source = yahoo`; four Yahoo requests per name). `meta.yahoo_skipped` lists `non_usd` / `few_quarters` names, and `meta.yahoo_warnings` lists `shares_mismatch` (Yahoo shares ÷ ADR ratio more than 10% off the SEC count). To add a foreign filer: add one line to the yaml (USD reporters only, with the right `adr_ratio`; `bank: true` for banks), then run `ingest_sec --tickers T`, `ingest_yahoo --universe valuation --tickers T`, `ingest_sec_profile --tickers T`, and the compute jobs. After the first monthly `--rebuild` with this phase, check that NU, DLO and VIST are still `valuation` members (the keep-ids union in `_write_members` has no unit test).
 
-A full run (no `--tickers` / `--limit`, at most 5% failed fetches) records `meta.facts_as_of` — the fetch date, or the zip file's mtime (a copied old zip reads as new) — which the freshness strip shows as Filings. If the zip is older than 7 days and the download fails, the old copy is used and Filings shows its date as late.
+A full run (no `--tickers` / `--limit`, at most 5% failed fetches) records `meta.facts_as_of`, which the freshness strip shows as Filings: SEC's publication date of the bulk file (the local copy keeps it as its mtime), or the fetch date for `--per-cik`. If SEC cannot be reached, a refresh uses a local copy up to 7 days old and otherwise asks name by name; `--rebuild` and `--fy-only` use the copy they have, and Filings shows its date as late. A 429 stops the run.
 
 If Yahoo dies mid-universe:
 
@@ -329,8 +329,8 @@ python -m jobs.generate_outlook
 ### Nightly / monthly (Valuation + Opportunities)
 
 ```bash
-python -m jobs.ingest_sec            # per-CIK refresh of stored names; weekly, daily in earnings season
-python -m jobs.ingest_sec --rebuild  # monthly: re-screen every listing (zip, auto-refreshed after 7 days)
+python -m jobs.ingest_sec            # refresh of stored names from the bulk file; weekly, daily in earnings season
+python -m jobs.ingest_sec --rebuild  # monthly: re-screen every listing (same bulk file)
 python -m jobs.ingest_yahoo --universe valuation   # no --resume: it skips every name that has bars
 python -m jobs.prune_valuation      # after the Yahoo run, before compute_valuation
 python -m jobs.compute_valuation
