@@ -837,3 +837,84 @@ def test_profile_from_submissions_reads_sic() -> None:
     assert profile.sic_description == "Services-Prepackaged Software"
     blank = profile_from_submissions({"cik": 1, "sic": "", "sicDescription": ""})
     assert blank.sic is None and blank.sic_description is None
+
+
+def _with_balances(rows: dict[str, list[dict[str, object]]]) -> dict[str, object]:
+    payload = _ytd_payload()
+    gaap = payload["facts"]["us-gaap"]
+    gaap["Liabilities"] = {"units": {"USD": [_instant("2026-06-30", 400)]}}
+    for concept, items in rows.items():
+        gaap[concept] = {"units": {"USD": items}}
+    return payload
+
+
+def _net_debt(rows: dict[str, list[dict[str, object]]]) -> Decimal | None:
+    metric = ttm_from_facts(_with_balances(rows), require_quarters=True)
+    assert metric is not None
+    return metric.net_debt
+
+
+def test_debt_reads_notes_and_loans_and_all_current_debt() -> None:
+    day = "2026-06-30"
+    # ORCL: notes and loans plus current notes, cash 5.
+    notes = {
+        "LongTermNotesAndLoans": [_instant(day, 124)],
+        "NotesPayableCurrent": [_instant(day, 9)],
+    }
+    assert _net_debt(notes) == Decimal("128")
+    # DebtCurrent already holds the short-term borrowings and the current portion.
+    parts = {
+        "LongTermDebtNoncurrent": [_instant(day, 100)],
+        "LongTermDebtCurrent": [_instant(day, 4)],
+        "ShortTermBorrowings": [_instant(day, 3)],
+        "DebtCurrent": [_instant(day, 7)],
+    }
+    assert _net_debt(parts) == Decimal("102")
+    # SR: the same notes under two tags count once.
+    twice = {
+        "LongTermDebtNoncurrent": [_instant(day, 57)],
+        "NotesPayableCurrent": [_instant(day, 19)],
+        "ShortTermBorrowings": [_instant(day, 19)],
+    }
+    assert _net_debt(twice) == Decimal("71")
+
+
+def test_debt_closed_by_an_explicit_zero_is_debt_free_until_new_debt() -> None:
+    closed = {"LongTermDebt": [_instant("2025-12-31", 25), _instant("2026-03-31", 0)]}
+    assert _net_debt(closed) == Decimal("-5")
+    issued = {**closed, "ProceedsFromIssuanceOfDebt": [_q("2026-04-01", "2026-06-30", 30, "10-Q")]}
+    assert _net_debt(issued) is None
+    # Another line that was never closed keeps the total unknown.
+    open_line = {**closed, "ShortTermBorrowings": [_instant("2025-12-31", 8)]}
+    assert _net_debt(open_line) is None
+
+
+def test_other_debt_tags_count_only_when_unambiguous() -> None:
+    day = "2026-06-30"
+    assert _net_debt({"UnsecuredLongTermDebt": [_instant(day, 34)]}) == Decimal("29")  # CME
+    convertible = {
+        "ConvertibleDebtNoncurrent": [_instant(day, 30)],
+        "ConvertibleDebtCurrent": [_instant(day, 10)],
+    }
+    assert _net_debt(convertible) == Decimal("35")
+    two = {"SecuredDebt": [_instant(day, 37)], "LineOfCredit": [_instant(day, 4)]}
+    assert _net_debt(two) is None  # COLD
+    total = {**two, "DebtLongtermAndShorttermCombinedAmount": [_instant(day, 45)]}
+    assert _net_debt(total) == Decimal("40")  # RH tags its own total
+
+
+def test_a_filer_that_pays_interest_is_not_debt_free() -> None:
+    million = 1_000_000
+    quarters = [("2025-03-31", 3), ("2025-06-30", 6), ("2025-09-30", 9), ("2025-12-31", 12)]
+    rows = _ytd("2025-01-01", [(end, value * million) for end, value in quarters]) + _ytd(
+        "2026-01-01", [("2026-03-31", 3 * million), ("2026-06-30", 6 * million)]
+    )
+    assert _net_debt({"InterestExpense": rows}) is None
+    # RH: 12M of interest cannot come from 15M of debt, but it can from 200M.
+    small = {"SecuredDebt": [_instant("2026-06-30", 15 * million)]}
+    large = {"SecuredDebt": [_instant("2026-06-30", 200 * million)]}
+    assert _net_debt({"InterestExpense": rows, **small}) is None
+    assert _net_debt({"InterestExpense": rows, **large}) == Decimal(200 * million - 5)
+    # An explicit zero wins: the interest is from debt repaid within the year.
+    repaid = {"LongTermDebt": [_instant("2025-12-31", 25), _instant("2026-03-31", 0)]}
+    assert _net_debt({"InterestExpense": rows, **repaid}) == Decimal("-5")

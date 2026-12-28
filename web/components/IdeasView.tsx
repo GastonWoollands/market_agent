@@ -651,6 +651,8 @@ function ruleText(rule: IdeaExclusion): string {
       return `EV/EBITDA ${multiple(numberOr(v.ev_ebitda))}.`;
     case "stale_ttm":
       return `Latest TTM ${v.ttm_as_of ?? DASH}, ${v.age_days ?? DASH} days old.`;
+    case "no_multiple":
+      return `Quarter ${v.ttm_as_of ?? DASH}: ${v.why ?? DASH}.`;
     default:
       return "";
   }

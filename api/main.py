@@ -121,6 +121,7 @@ from store.repos import (
     table_count,
     universe_by_name,
     universe_size,
+    unvalued_members,
     upcoming_events,
 )
 
@@ -315,14 +316,20 @@ def outlook(
 @app.get("/ideas", response_model=IdeasResponse)
 def ideas(db: Session = Depends(get_db)) -> IdeasResponse | JSONResponse:
     try:
-        rows = latest_valuation_rows(db)
+        excluded = score_exclusion_map(db)
+        # A name without a multiple stays listed with its reason (banks have no row here).
+        rows = latest_valuation_rows(db) + [
+            (instrument, metric, None)
+            for instrument, metric in unvalued_members(db)
+            if instrument.id in excluded
+        ]
         scores = {
             instrument.id: (score, memo)
             for instrument, score, _, memo in latest_opportunity_rows(db)
         }
         fy_by_id = latest_metric_fy_map(db, [instrument.id for instrument, _, _ in rows])
         board = IdeasBoard(
-            rows, scores=scores, exclusions=score_exclusion_map(db), fy_by_id=fy_by_id
+            rows, scores=scores, exclusions=excluded, fy_by_id=fy_by_id
         )
         return board.build(stale=_job_stale(db, "compute_scores", IDEAS_STALE))
     except Exception:

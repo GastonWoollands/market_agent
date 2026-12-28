@@ -70,6 +70,11 @@ RULES = [
         label="Stale TTM",
         detail=f"Latest TTM more than {TTM_STALE_DAYS} days old.",
     ),
+    IdeaRule(
+        rule="no_multiple",
+        label="No multiple",
+        detail="The newest quarter cannot carry EV/EBITDA. An older quarter is never used instead.",
+    ),
 ]
 
 
@@ -78,7 +83,7 @@ class IdeasBoard:
 
     def __init__(
         self,
-        rows: Sequence[tuple[Instrument, MetricTtm, ValuationDaily]],
+        rows: Sequence[tuple[Instrument, MetricTtm, ValuationDaily | None]],
         *,
         scores: Mapping[int, tuple[OpportunityScore, OpportunityMemoRow | None]],
         exclusions: Mapping[int, ScoreExclusion],
@@ -114,9 +119,11 @@ class IdeasBoard:
         )
 
     def _member(
-        self, instrument: Instrument, metric: MetricTtm, value: ValuationDaily
+        self, instrument: Instrument, metric: MetricTtm, value: ValuationDaily | None
     ) -> IdeaMember:
         key = getattr(instrument, "id", None)
+        ev = getattr(value, "ev", None)
+        ebitda = getattr(value, "ebitda", None) if value is not None else metric.ebitda
         scored = self.scores.get(key)
         excluded = self.exclusions.get(key)
         if scored is not None:
@@ -136,14 +143,14 @@ class IdeasBoard:
             ttm_as_of=getattr(metric, "as_of", None),
             ttm_source=str(getattr(metric, "source", "sec") or "sec"),
             revenue=_num(getattr(metric, "revenue", None)),
-            ebitda=_num(value.ebitda),
-            ev=_num(value.ev),
-            ev_ebitda=_num(value.ev_ebitda),
-            pctile_5y=_num(value.pctile_5y),
-            ebitda_growth_1y=_num(value.ebitda_growth_1y),
+            ebitda=_num(ebitda),
+            ev=_num(ev),
+            ev_ebitda=_num(getattr(value, "ev_ebitda", None)),
+            pctile_5y=_num(getattr(value, "pctile_5y", None)),
+            ebitda_growth_1y=_num(getattr(value, "ebitda_growth_1y", None)),
             multiple_change_1y=_num(getattr(value, "multiple_change_1y", None)),
-            fcf_yield=fcf_yield(getattr(metric, "fcf", None), value.ev),
-            nd_ebitda=nd_ebitda(getattr(metric, "net_debt", None), value.ebitda),
+            fcf_yield=fcf_yield(getattr(metric, "fcf", None), ev),
+            nd_ebitda=nd_ebitda(getattr(metric, "net_debt", None), ebitda),
             accrual=accrual_from_fy(self.fy_by_id.get(key)),
             score=None if score is None else _score(score),
             exclusions=[] if excluded is None or scored is not None else _reasons(excluded),

@@ -186,6 +186,7 @@ class GateInput:
     fcf_yield: float | None
     ebitda_growth_1y: float | None
     ev_ebitda: float | None
+    gaps: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,7 @@ class ScoreGate:
     base_effect       1y EBITDA change beyond ±300%: the base was near zero (AMN, SONO)
     extreme_multiple  EV/EBITDA above 60x: cheap versus its own history is not cheap
     stale_ttm         the latest TTM is more than TTM_STALE_DAYS old
+    no_multiple       the newest quarter cannot carry EV/EBITDA; an older one is never used
     """
 
     def __init__(self, today: date) -> None:
@@ -215,6 +217,7 @@ class ScoreGate:
             self._base_effect(row),
             self._extreme_multiple(row),
             self._stale_ttm(row),
+            self._no_multiple(row),
         ]
         return [item for item in found if item is not None]
 
@@ -247,3 +250,9 @@ class ScoreGate:
         if age <= TTM_STALE_DAYS:
             return None
         return Exclusion("stale_ttm", {"ttm_as_of": row.ttm_as_of.isoformat(), "age_days": age})
+
+    def _no_multiple(self, row: GateInput) -> Exclusion | None:
+        if row.ev_ebitda is not None:
+            return None
+        why = " and ".join(row.gaps) or "EV at or below zero, or no recent close"
+        return Exclusion("no_multiple", {"ttm_as_of": row.ttm_as_of.isoformat(), "why": why})

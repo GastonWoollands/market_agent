@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Any
 
 # ~3 years of sessions: a younger listing has no own history to be cheap against.
 MIN_COMPARABLE_OBS = 750
@@ -56,6 +57,20 @@ def percentile_rank(sample: Sequence[float], value: float) -> float:
     return 100.0 * sum(1 for item in sample if item <= value) / len(sample)
 
 
+def multiple_gaps(metric: Any) -> list[str]:
+    """Why one TTM row cannot carry EV/EBITDA; empty when it can."""
+    return [
+        name
+        for name, gone in (
+            ("no EBITDA", metric.ebitda is None),
+            ("EBITDA at or below zero", metric.ebitda is not None and metric.ebitda <= 0),
+            ("no net debt", metric.net_debt is None),
+            ("no share count", metric.shares is None or metric.shares <= 0),
+        )
+        if gone
+    ]
+
+
 def pick_fundamental(rows: Sequence[Fundamental], day: date) -> Fundamental | None:
     chosen: Fundamental | None = None
     for row in rows:
@@ -93,8 +108,14 @@ def snapshot(
     min_obs: int = MIN_COMPARABLE_OBS,
     year_days: int = YEAR_DAYS,
 ) -> ValuationSnapshot | None:
+    """Today's multiple against its own history; None when today has none.
+
+    The caller passes the usable quarters only after checking the newest one with
+    `multiple_gaps`. A last close without a multiple (EV at or below zero) is not replaced
+    by the last day that had one.
+    """
     series = multiple_path(closes, fundamentals)
-    if not series:
+    if not series or series[-1][0] != closes[-1][0]:
         return None
     day, multiple, ev, ebitda = series[-1]
     comparable = len(series) >= min_obs

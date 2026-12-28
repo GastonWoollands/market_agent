@@ -11,7 +11,9 @@ from decimal import Decimal
 from analytics.desk import fcf_yield
 from analytics.returns import LOOKBACK_3M, momentum_return, period_return
 from analytics.scores import Exclusion, GateInput, ScoreGate, ScoreInput, score_universe
+from analytics.valuation import multiple_gaps
 from jobs.runtime import record_job
+from store.catalog import load_universes
 from store.engine import session_scope
 from store.models import MetricTtm
 from store.repos import (
@@ -21,6 +23,7 @@ from store.repos import (
     metric_ttm_history,
     prune_opportunity_scores,
     replace_score_exclusions,
+    unvalued_members,
     upsert_opportunity_scores,
 )
 
@@ -84,6 +87,21 @@ def _reasons(found: list[Exclusion]) -> list[dict[str, object]]:
     return [{"rule": item.rule, "values": item.values} for item in found]
 
 
+def _unvalued_gate(ticker: str, metric: MetricTtm) -> GateInput:
+    """A member whose newest quarter carries no multiple: listed with the reason, not ranked."""
+    return GateInput(
+        ticker=ticker,
+        ttm_as_of=metric.as_of,
+        revenue=float(metric.revenue),
+        fcf=None,
+        prior_fcf_low=None,
+        fcf_yield=None,
+        ebitda_growth_1y=None,
+        ev_ebitda=None,
+        gaps=tuple(multiple_gaps(metric)),
+    )
+
+
 def compute(*, dry_run: bool = False, today: date | None = None) -> dict[str, object]:
     today = today or date.today()
     start = today - timedelta(days=CLOSE_DAYS)
@@ -93,6 +111,13 @@ def compute(*, dry_run: bool = False, today: date | None = None) -> dict[str, ob
         closes = closes_for_instrument_ids(session, ids, start=start)
         adjusted = adj_closes_for_instrument_ids(session, ids, start=start)
         histories = metric_ttm_history(session, ids)
+        # Banks have no EV/EBITDA by design (P/E and P/B instead): not a data gap.
+        banks = load_universes().valuation.bank_tickers
+        unvalued = [
+            (instrument.id, _unvalued_gate(instrument.ticker, metric))
+            for instrument, metric in unvalued_members(session)
+            if instrument.ticker.upper() not in banks
+        ]
         rows: list[RowIn] = []
         for instrument, metric, value in raw:
             prices = [float(close) for _day, close in closes.get(instrument.id, [])]
@@ -188,8 +213,13 @@ def compute(*, dry_run: bool = False, today: date | None = None) -> dict[str, ob
         for item in comparable
         if excluded[item.ticker]
     ]
+    without = {row.ticker: gate.check(row) for _id, row in unvalued}
+    exclusions += [
+        {"instrument_id": key, "as_of": row.ttm_as_of, "reasons": _reasons(without[row.ticker])}
+        for key, row in unvalued
+    ]
     rules: dict[str, int] = {}
-    for found in excluded.values():
+    for found in [*excluded.values(), *without.values()]:
         for reason in found:
             rules[reason.rule] = rules.get(reason.rule, 0) + 1
     written = 0

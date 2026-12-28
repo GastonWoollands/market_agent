@@ -29,6 +29,7 @@ from analytics.relations import (
 from analytics.risk_flags import FlagInputs, RiskFlags
 from analytics.scores import TTM_STALE_DAYS
 from analytics.session import sessions_between
+from analytics.valuation import multiple_gaps
 from api.ideas import RULES as DATA_RULES
 from api.peers import PeerInput
 from api.schemas import (
@@ -298,8 +299,8 @@ class PreTradeRead:
     def _old_multiple(self) -> str | None:
         """The stored multiple rests on an older quarter than the page shows: say which and why.
 
-        `compute_valuation` needs EBITDA above zero, net debt and shares, and silently falls
-        back to the last quarter that has all three.
+        Seen between `ingest_sec` and the next `compute_valuation`, which then replaces the
+        multiple or, when the newest quarter cannot carry one, removes it.
         """
         desk, value, now, price = self.page.desk, self.item.valuation, self.now, self.page.price
         if desk is None or desk.ev_basis != "valuation_daily" or now is None or price is None:
@@ -310,16 +311,7 @@ class PreTradeRead:
         source = next(
             (s for s in reversed(self.statements) if s.ebitda and abs(s.ebitda - used) < 1), None
         )
-        gaps = [
-            name
-            for name, gone in (
-                ("no EBITDA", now.ebitda is None),
-                ("EBITDA at or below zero", now.ebitda is not None and now.ebitda <= 0),
-                ("no net debt", now.net_debt is None),
-                ("no share count", now.shares is None),
-            )
-            if gone
-        ]
+        gaps = multiple_gaps(now)
         quarter = f"the {source.as_of} quarter" if source else "an older quarter"
         text = f"EV/EBITDA, its percentile and FCF / EV rest on {quarter} (EBITDA {usd(used)})"
         if gaps:
@@ -333,11 +325,10 @@ class PreTradeRead:
     def _no_multiple(self) -> str:
         if self.now is None:
             return "EV/EBITDA (no TTM stored)"
-        if self.now.net_debt is None:
-            return "EV/EBITDA (net debt not stored for the latest quarter)"
-        if self.now.ebitda is not None and self.now.ebitda <= 0:
-            return "EV/EBITDA (EBITDA at or below zero)"
-        return "EV/EBITDA (an input is missing)"
+        gaps = multiple_gaps(self.now)
+        if gaps:
+            return f"EV/EBITDA (the {self.now.as_of} quarter has {' and '.join(gaps)})"
+        return "EV/EBITDA (EV at or below zero, or no close)"
 
     def _pe_metrics(self, row: _Row) -> None:
         for item in self.page.pe:

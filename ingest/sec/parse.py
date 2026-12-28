@@ -40,6 +40,12 @@ EBIT_CONCEPTS = (
     ("us-gaap", "OperatingIncomeLoss"),
     ("ifrs-full", "ProfitLossFromOperatingActivities"),
     ("ifrs-full", "OperatingIncomeLoss"),
+    # Pretax income before interest: GIII moved its operating line to it in Q3 FY2027.
+    (
+        "us-gaap",
+        "IncomeLossFromContinuingOperationsBeforeInterestExpenseInterestIncomeIncomeTaxes"
+        "ExtraordinaryItemsNoncontrollingInterestsNet",
+    ),
 )
 DA_CONCEPTS = (
     ("us-gaap", "DepreciationDepletionAndAmortization"),
@@ -95,6 +101,7 @@ DEBT_NONCURRENT_CONCEPTS = (
     ("us-gaap", "ConvertibleNotesPayable"),
     ("us-gaap", "SeniorLongTermNotes"),
     ("us-gaap", "LongTermNotesPayable"),
+    ("us-gaap", "LongTermNotesAndLoans"),
     ("ifrs-full", "NoncurrentPortionOfNoncurrentBorrowings"),
     ("ifrs-full", "LongtermBorrowings"),
 )
@@ -103,8 +110,38 @@ DEBT_CURRENT_CONCEPTS = (
     ("us-gaap", "LongTermDebtAndCapitalLeaseObligationsCurrent"),
     ("us-gaap", "SeniorNotesCurrent"),
     ("us-gaap", "ConvertibleNotesPayableCurrent"),
+    ("us-gaap", "NotesPayableCurrent"),
     ("ifrs-full", "CurrentPortionOfNoncurrentBorrowings"),
     ("ifrs-full", "CurrentPortionOfLongtermBorrowings"),
+)
+# All debt due within a year, short-term borrowings included: never added to them.
+ALL_CURRENT_DEBT_CONCEPTS = (("us-gaap", "DebtCurrent"),)
+# Read only when no line above is on the balance sheet. Each family may be all the debt or
+# one part of it, so two families on one date leave the total unknown (COLD, TOL).
+OTHER_DEBT_FAMILIES = (
+    (("us-gaap", "UnsecuredLongTermDebt"),),
+    (("us-gaap", "SecuredLongTermDebt"), ("us-gaap", "SecuredDebt")),
+    (("us-gaap", "ConvertibleDebtNoncurrent"), ("us-gaap", "ConvertibleDebtCurrent")),
+    (("us-gaap", "LongTermLineOfCredit"), ("us-gaap", "LineOfCredit")),
+    (("us-gaap", "SubordinatedLongTermDebt"),),
+    (("us-gaap", "LoansPayable"),),
+)
+COMBINED_DEBT_CONCEPTS = (("us-gaap", "DebtLongtermAndShorttermCombinedAmount"),)
+# Interest above both floors means debt exists somewhere, whatever the tags say.
+INTEREST_FLOOR = Decimal(5_000_000)
+INTEREST_EBITDA_SHARE = Decimal("0.02")
+# Interest above this share of the debt read means the rest is under tags we do not see (RH).
+MAX_IMPLIED_RATE = Decimal("0.15")
+DEBT_ISSUED_CONCEPTS = (
+    ("us-gaap", "ProceedsFromIssuanceOfDebt"),
+    ("us-gaap", "ProceedsFromIssuanceOfLongTermDebt"),
+    ("us-gaap", "ProceedsFromIssuanceOfSeniorLongTermDebt"),
+    ("us-gaap", "ProceedsFromConvertibleNotesPayable"),
+    ("us-gaap", "ProceedsFromNotesPayable"),
+    ("us-gaap", "ProceedsFromLinesOfCredit"),
+    ("us-gaap", "ProceedsFromLongTermLinesOfCredit"),
+    ("us-gaap", "ProceedsFromShortTermDebt"),
+    ("us-gaap", "ProceedsFromDebtNetOfIssuanceCosts"),
 )
 BALANCE_SHEET_CONCEPTS = (
     ("us-gaap", "Liabilities"),
@@ -279,7 +316,12 @@ def ttm_from_facts(
     if interest is not None:
         interest = abs(interest)
     net_income = _aligned(_flow_ttm(facts, TTM_NI_CONCEPTS, through=as_of), as_of)
-    debt = _debt_on(facts, as_of)
+    pays_interest = (
+        interest is not None
+        and interest >= INTEREST_FLOOR
+        and interest > INTEREST_EBITDA_SHARE * abs(ebitda or 0)
+    )
+    debt = _debt_on(facts, as_of, interest=interest if pays_interest else None)
     cash = _instant_on(facts, CASH_CONCEPTS, as_of)
     net_debt = None
     if debt is not None and cash is not None:
@@ -815,43 +857,90 @@ def _aligned(result: tuple[Decimal | None, date | None, str | None], as_of: date
     return value if end == as_of else None
 
 
-def _debt_tagged_since(facts: dict[str, Any], start: date) -> bool:
+def _debt_trail(facts: dict[str, Any], start: date, as_of: date) -> str:
+    """What the debt lines tagged since `start` say about a balance sheet with none.
+
+    `open`: some line's last value is above zero, or debt was issued after the explicit zero.
+    `closed`: every line ended in an explicit zero (SNDK). `none`: no debt was tagged.
+    """
     concepts = (
         LONG_DEBT_TOTAL_CONCEPTS
         + ALL_DEBT_TOTAL_CONCEPTS
         + DEBT_NONCURRENT_CONCEPTS
         + DEBT_CURRENT_CONCEPTS
+        + ALL_CURRENT_DEBT_CONCEPTS
         + SHORT_DEBT_CONCEPTS
+        + tuple(concept for family in OTHER_DEBT_FAMILIES for concept in family)
     )
+    closed: date | None = None
     for taxonomy, concept in concepts:
+        values: dict[date, Decimal] = {}
         for row in _unit_rows(facts, taxonomy, concept, ("USD",)):
             end = _as_date(row.get("end"))
             value = _as_decimal(row.get("val"))
-            if not row.get("start") and end is not None and end >= start and value:
-                return True
-    return False
+            if row.get("start") or end is None or value is None or not start <= end <= as_of:
+                continue
+            values[end] = value
+        if not any(values.values()):
+            continue
+        last = max(values)
+        if values[last]:
+            return "open"
+        closed = last if closed is None else min(closed, last)
+    if closed is None:
+        return "none"
+    issued = any(
+        value and closed < end <= as_of
+        for (_start, end), value in _merged_spans(facts, DEBT_ISSUED_CONCEPTS).items()
+    )
+    return "open" if issued else "closed"
 
 
-def _debt_on(facts: dict[str, Any], as_of: date) -> Decimal | None:
+def _other_debt(facts: dict[str, Any], as_of: date) -> tuple[int, Decimal]:
+    """(families tagged above zero, their sum): one family is the debt, two are ambiguous."""
+    found: list[Decimal] = []
+    for family in OTHER_DEBT_FAMILIES:
+        lines = [_instant_on(facts, (concept,), as_of) for concept in family]
+        amounts = [line for line in lines if line]
+        if amounts:
+            split = family[0][1] == "ConvertibleDebtNoncurrent"
+            found.append(sum(amounts, Decimal("0")) if split else max(amounts))
+    return len(found), sum(found, Decimal("0"))
+
+
+def _debt_on(
+    facts: dict[str, Any], as_of: date, *, interest: Decimal | None = None
+) -> Decimal | None:
     """Gross debt on the balance-sheet date, never a stale instant and never total + parts."""
     long_term = _instant_on(facts, LONG_DEBT_TOTAL_CONCEPTS, as_of)
+    short = _instant_on(facts, SHORT_DEBT_CONCEPTS, as_of)
     if long_term is None:
         all_debt = _instant_on(facts, ALL_DEBT_TOTAL_CONCEPTS, as_of)
         if all_debt is not None:
             return all_debt
-        parts = [
-            _instant_on(facts, DEBT_NONCURRENT_CONCEPTS, as_of),
-            _instant_on(facts, DEBT_CURRENT_CONCEPTS, as_of),
-        ]
-        found = [item for item in parts if item is not None]
+        noncurrent = _instant_on(facts, DEBT_NONCURRENT_CONCEPTS, as_of)
+        current = _instant_on(facts, DEBT_CURRENT_CONCEPTS, as_of)
+        all_current = _instant_on(facts, ALL_CURRENT_DEBT_CONCEPTS, as_of)
+        if all_current is not None and all_current > (current or 0) + (short or 0):
+            current, short = all_current, None
+        elif current and current == short:
+            short = None  # one line under two tags (SR)
+        found = [item for item in (noncurrent, current) if item is not None]
         long_term = sum(found, Decimal("0")) if found else None
-    short = _instant_on(facts, SHORT_DEBT_CONCEPTS, as_of)
     if long_term is None and short is None:
-        # Debt-free only with a balance sheet on this date and no debt line for a year.
+        combined = _instant_on(facts, COMBINED_DEBT_CONCEPTS, as_of)
+        if combined:
+            return combined
+        families, amount = _other_debt(facts, as_of)
+        if families:
+            partial = interest is not None and interest > MAX_IMPLIED_RATE * amount
+            return amount if families == 1 and not partial else None
+        # Debt-free only with a balance sheet on this date and no open debt line for a year.
         # A filer that tagged debt recently and stopped (custom tags) stays unknown.
         if _instant_on(facts, BALANCE_SHEET_CONCEPTS, as_of) is None:
             return None
-        if _debt_tagged_since(facts, as_of - timedelta(days=DEBT_FREE_LOOKBACK_DAYS)):
+        trail = _debt_trail(facts, as_of - timedelta(days=DEBT_FREE_LOOKBACK_DAYS), as_of)
+        if trail == "open" or (trail == "none" and interest is not None):
             return None
         return Decimal("0")
     return (long_term or Decimal("0")) + (short or Decimal("0"))
