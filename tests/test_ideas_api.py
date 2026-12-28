@@ -119,3 +119,18 @@ def test_no_ranked_names_is_stale() -> None:
     tape = board.build(stale=False)
     assert tape.stale is True
     assert tape.members[0].status == "no_score"
+
+
+def test_a_member_without_a_multiple_stays_listed_with_its_reason() -> None:
+    instrument, metric, _value = _row(9, "HOG")
+    metric.ebitda = -53_000_000
+    values = {"ttm_as_of": "2026-09-30", "why": "EBITDA at or below zero"}
+    reason = SimpleNamespace(reasons=[{"rule": "no_multiple", "values": values}])
+    tape = IdeasBoard([(instrument, metric, None)], scores={}, exclusions={9: reason}).build(
+        stale=False
+    )
+    hog = tape.members[0]
+    assert (hog.status, hog.ev_ebitda, hog.pctile_5y) == ("excluded", None, None)
+    assert hog.ebitda == -53_000_000
+    assert hog.exclusions[0].rule == "no_multiple"
+    assert "no_multiple" in {rule.rule for rule in tape.rules}

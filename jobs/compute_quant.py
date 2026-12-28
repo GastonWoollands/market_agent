@@ -18,6 +18,7 @@ from store.repos import (
     instruments_in_universe,
     latest_valuation_rows,
     metric_fy_history,
+    unvalued_members,
     upsert_quant_scores,
 )
 
@@ -61,6 +62,8 @@ def compute() -> dict[str, object]:
             instrument.id: (metric.shares, metric.fcf, metric.revenue, value.ev)
             for instrument, metric, value in latest_valuation_rows(session, UNIVERSE)
         }
+        for instrument, metric in unvalued_members(session, UNIVERSE):
+            valuation[instrument.id] = (metric.shares, metric.fcf, metric.revenue, None)
 
     if not instruments:
         raise RuntimeError("valuation universe is empty — run ingest_sec first")

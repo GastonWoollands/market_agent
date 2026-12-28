@@ -6,6 +6,7 @@ from analytics.valuation import (
     Fundamental,
     enterprise_value,
     ev_to_ebitda,
+    multiple_gaps,
     percentile_rank,
     snapshot,
 )
@@ -75,3 +76,23 @@ def test_job_fundamentals_put_pre_split_rows_on_the_close_basis() -> None:
         (date(2025, 6, 30), 1000.0),
         (date(2025, 12, 31), 1005.0),
     ]
+
+
+def test_a_newest_quarter_that_cannot_carry_the_multiple_has_none() -> None:
+    from types import SimpleNamespace
+
+    def gaps(**values: float | None) -> list[str]:
+        base = {"ebitda": 10.0, "net_debt": 0.0, "shares": 5.0}
+        return multiple_gaps(SimpleNamespace(**{**base, **values}))
+
+    assert gaps() == []
+    assert gaps(ebitda=-1.0) == ["EBITDA at or below zero"]
+    assert gaps(net_debt=None, shares=None) == ["no net debt", "no share count"]
+
+
+def test_a_last_close_without_a_multiple_is_not_replaced_by_an_older_day() -> None:
+    start = date(2026, 1, 1)
+    funds = [Fundamental(as_of=start, ebitda=10.0, net_debt=-50.0, shares=10.0)]
+    closes = [(start, 9.0), (start + timedelta(days=1), 4.0)]  # EV 40, then -10
+    assert snapshot(closes[:1], funds) is not None
+    assert snapshot(closes, funds) is None

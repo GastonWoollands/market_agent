@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from analytics.splits import ShareBasis
-from analytics.valuation import LOOKBACK_DAYS, Fundamental, snapshot
+from analytics.valuation import LOOKBACK_DAYS, Fundamental, multiple_gaps, snapshot
 from jobs.runtime import record_job
 from store.catalog import load_universes
 from store.engine import session_scope
@@ -76,6 +76,8 @@ def compute() -> dict[str, object]:
         funds_by_id = {
             instrument_id: fundamentals(metrics, ShareBasis(splits.get(instrument_id, [])))
             for instrument_id, metrics in history.items()
+            # The newest quarter must carry the multiple: an older one is not today's.
+            if metrics and not multiple_gaps(metrics[-1])
         }
         prices_by_id = {
             instrument_id: [(day, float(close)) for day, close in rows]

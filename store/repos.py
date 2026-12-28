@@ -1470,6 +1470,37 @@ def latest_valuation_rows(
     return list(session.execute(stmt).all())
 
 
+def unvalued_members(
+    session: Session, universe: str = "valuation"
+) -> list[tuple[Instrument, MetricTtm]]:
+    """Members with financials but no stored multiple, with their newest TTM row."""
+    newest = (
+        select(MetricTtm.instrument_id, func.max(MetricTtm.as_of).label("as_of"))
+        .group_by(MetricTtm.instrument_id)
+        .subquery()
+    )
+    stmt = (
+        select(Instrument, MetricTtm)
+        .join(UniverseMember, UniverseMember.instrument_id == Instrument.id)
+        .join(Universe, Universe.id == UniverseMember.universe_id)
+        .join(MetricTtm, MetricTtm.instrument_id == Instrument.id)
+        .join(
+            newest,
+            (MetricTtm.instrument_id == newest.c.instrument_id)
+            & (MetricTtm.as_of == newest.c.as_of),
+        )
+        .where(
+            Universe.name == universe,
+            Instrument.is_active.is_(True),
+            ~select(ValuationDaily.instrument_id)
+            .where(ValuationDaily.instrument_id == Instrument.id)
+            .exists(),
+        )
+        .order_by(Instrument.ticker)
+    )
+    return list(session.execute(stmt).all())
+
+
 def delete_valuation_daily(session: Session, instrument_ids: Iterable[int]) -> int:
     """Drop every stored multiple for names the last run could not value, so a row computed
     from inputs since found wrong (a stale share count) never stays the latest."""

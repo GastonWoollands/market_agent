@@ -551,7 +551,7 @@ export type IdeaMemo = {
 };
 
 export type IdeaExclusion = {
-  rule: "fcf_one_off" | "base_effect" | "extreme_multiple" | "stale_ttm" | string;
+  rule: "fcf_one_off" | "base_effect" | "extreme_multiple" | "stale_ttm" | "no_multiple" | string;
   values: Record<string, number | string | null>;
 };
 

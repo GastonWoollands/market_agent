@@ -150,3 +150,10 @@ def test_momentum_skips_the_last_month() -> None:
     # 12-1: from 253 sessions ago to 21 sessions ago, ignoring the last-month drop.
     assert momentum_return(closes) == approx(50.0)
     assert momentum_return(closes[1:]) is None
+
+
+def test_no_multiple_says_which_input_is_missing() -> None:
+    found = ScoreGate(date(2026, 11, 6)).check(_gate(ev_ebitda=None, gaps=("no net debt",)))
+    assert [item.rule for item in found] == ["no_multiple"]
+    assert found[0].values == {"ttm_as_of": "2026-09-30", "why": "no net debt"}
+    assert _rules(_gate(ev_ebitda=None)) == ["no_multiple"]
