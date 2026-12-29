@@ -254,6 +254,145 @@ def test_one_recast_does_not_mark_every_later_year() -> None:
     assert [i.cfo for i in items if str(i.period_end) == "2025-06-30"] == [21]
 
 
+CAPEX = "PaymentsToAcquirePropertyPlantAndEquipment"
+OTHER_CAPEX = "PaymentsToAcquireProductiveAssets"
+GROSS_OF_TAX = "RevenueFromContractWithCustomerIncludingAssessedTax"
+
+
+def _spans(values: list[int], *, first: str = "2025-05-01") -> list[dict[str, object]]:
+    """Year-to-date spans of calendar 2025, filed as a normal year."""
+    ends = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"]
+    filed = [first, "2025-08-01", "2025-11-01", "2026-02-20"]
+    forms = ["10-Q", "10-Q", "10-Q", "10-K"]
+    return [
+        _row("2025-01-01", end, val, day, form)
+        for end, val, day, form in zip(ends, values, filed, forms, strict=False)
+    ]
+
+
+def test_two_tags_that_disagree_are_never_subtracted() -> None:
+    """ETR: nine months of a small tag, the full year of another."""
+    small, year = _spans([30, 70, 106]), _spans([0, 0, 0, 5065])[3:]
+    prior = [_row("2024-01-01", "2024-12-31", 4000, "2025-02-20", "10-K")]
+    prior_small = [_row("2024-01-01", "2024-12-31", 90, "2025-02-20", "10-K")]
+    items = _versions(Revenues=_year(), **{CAPEX: prior_small + small, OTHER_CAPEX: prior + year})
+    assert [item.capex for item in items] == [30, 40, 36, None]
+
+
+def test_two_tags_that_agree_bridge_a_switch_in_the_10k() -> None:
+    prior = _row("2024-01-01", "2024-12-31", 90, "2025-02-20", "10-K")
+    again = {**prior, "filed": "2026-02-20"}
+    items = _versions(
+        Revenues=_year(),
+        **{
+            CAPEX: [prior, *_spans([30, 70, 106])],
+            OTHER_CAPEX: [again, *_spans([0] * 3 + [150])[3:]],
+        },
+    )
+    assert _last(items, "2025-12-31").capex == 44
+
+
+def test_gross_of_tax_total_beats_a_fraction_of_revenue() -> None:
+    """CPS tags 22M as Revenues next to a total of 723M."""
+    items = _versions(
+        Revenues=[_row("2025-01-01", "2025-03-31", 22, "2025-05-01")],
+        **{GROSS_OF_TAX: [_row("2025-01-01", "2025-03-31", 723, "2025-05-01")]},
+    )
+    assert items[0].revenue == 723
+
+
+def test_mis_scaled_tag_does_not_supply_the_fourth_quarter() -> None:
+    """PLXS tags one revenue line in millions until the 10-K."""
+    items = _versions(
+        **{CONTRACT: _spans([1, 2, 3, 4000]), GROSS_OF_TAX: _spans([1000, 2000, 3000, 4000])}
+    )
+    assert [item.revenue for item in items] == [1000] * 4
+
+
+def test_one_revenue_definition_for_the_whole_year() -> None:
+    """EQT: hedges make total revenue smaller than contract revenue in some quarters."""
+    contract, total = _spans([100, 220, 360, 480]), _spans([60, 150, 230, 400])
+    items = _versions(Revenues=total, **{CONTRACT: contract})
+    assert [item.revenue for item in items] == [100, 120, 140, 120]
+
+
+def test_dropped_tag_moves_the_whole_year_or_nothing() -> None:
+    """MA: the next 10-K repeats the year only under net revenue."""
+    gross, net = _spans([100, 210, 330, 460]), _spans([70, 150, 230, 320])
+    later = _row("2025-01-01", "2025-12-31", 320, "2027-02-20", "10-K")
+    both = _versions(Revenues=[*net, later], **{CONTRACT: gross})
+    assert sum(_last(both, str(end)).revenue for end in {i.period_end for i in both}) == 320
+    alone = _versions(Revenues=[later], **{CONTRACT: gross})
+    assert _last(alone, "2025-12-31").revenue == 130
+
+
+def test_two_month_stub_is_not_a_quarter() -> None:
+    """FERG: five months to the new year end minus the old first quarter."""
+    rows = [
+        _row("2025-08-01", "2025-10-31", 90, "2025-12-01"),
+        _row("2025-08-01", "2025-12-31", 140, "2026-02-20", "10-K"),
+    ]
+    assert [str(item.period_end) for item in _versions(Revenues=rows)] == ["2025-10-31"]
+
+
+def test_amount_moved_between_quarters_updates_both() -> None:
+    cfo = [
+        *_spans([10, 25]),
+        _row("2025-01-01", "2025-03-31", 15, "2026-05-01"),
+        _row("2025-01-01", "2025-06-30", 25, "2026-08-01"),
+    ]
+    item = _last(_versions(Revenues=_year(), **{CFO: cfo}), "2025-06-30")
+    assert (item.cfo, item.filed_at) == (10, date(2026, 8, 1))
+
+
+def test_two_unrelated_restatements_do_not_make_a_quarter() -> None:
+    """GVA corrected nine months one year and recast the full year the next."""
+    rows = [
+        *_spans([800, 1600, 2497, 3445]),
+        _row("2025-01-01", "2025-09-30", 2560, "2026-02-20", "10-K"),
+        _row("2025-01-01", "2025-12-31", 2914, "2027-02-22", "10-K"),
+    ]
+    assert _last(_versions(Revenues=rows), "2025-12-31").revenue == 885
+
+
+def test_recast_is_noticed_when_the_10k_also_changes_tag() -> None:
+    old = [_row("2024-01-01", "2024-12-31", 440, "2025-02-20", "10-K"), *_spans([100, 210, 330])]
+    new = [
+        _row("2025-01-01", "2025-12-31", 350, "2026-02-20", "10-K"),
+        _row("2024-01-01", "2024-12-31", 300, "2026-02-20", "10-K"),
+    ]
+    ends = {str(i.period_end) for i in _versions(Revenues=old, **{CONTRACT: new})}
+    assert "2025-12-31" not in ends
+
+
+def test_a_quarter_without_capex_is_zero_not_unknown() -> None:
+    items = _versions(Revenues=_year(), **{CAPEX: _spans([10, 10])})
+    assert _last(items, "2025-06-30").capex == 0
+
+
+def test_second_filing_of_the_day_wins_over_the_larger_number() -> None:
+    first = {**_row("2025-01-01", "2025-03-31", 67, "2025-05-01"), "accn": "0001-25-000001"}
+    second = {**first, "val": 65, "accn": "0001-25-000002"}
+    items = _versions(Revenues=[first, second])
+    assert [item.revenue for item in items] == [65]
+
+
+def test_quarter_equal_to_the_half_year_is_kept() -> None:
+    ebit = [
+        _row("2025-04-01", "2025-06-30", 7, "2025-08-01"),
+        _row("2025-01-01", "2025-06-30", 7, "2025-08-01"),
+    ]
+    assert _last(_versions(Revenues=_year(), OperatingIncomeLoss=ebit), "2025-06-30").ebit == 7
+
+
+def test_first_date_does_not_depend_on_where_the_window_starts() -> None:
+    """KO: the oldest quarter needs the year before it to notice a recast."""
+    rows = _year()
+    facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": rows}}}}}
+    late = QuarterHistory(facts, today=date(2032, 12, 20)).versions()
+    assert _seen(late) == [("2025-12-31", "2026-02-20", 170)]
+
+
 def test_chain_follows_the_newest_fiscal_calendar() -> None:
     """FERG moved its year end from July to December and refiled the past."""
     ends = [

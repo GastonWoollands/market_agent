@@ -228,11 +228,12 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 ### Phase 2 — quarterly facts and universes D and E
 
 1. `metric_quarter`: discrete revenue, gross profit when tagged, EBIT, CFO, capex, `filed_at`. The parser reads `filed` today only to pick the latest restatement; validation needs the value as first filed. **Done:** `ingest/sec/quarters.py` replays each company's filings in order.
+   - One tag for a whole fiscal year, or tags that report the same number: a year never mixes net and gross revenue.
    - A missing quarter is the difference of two year-to-date spans, only when both count the same businesses. When a filing recasts one of them (a unit was sold), the quarter waits for the other, and a known quarter is not overwritten.
-   - Negative or placeholder revenue, and a quarter that repeats the full year (ORCL, AZZ), are ignored.
+   - Ignored: negative or placeholder revenue, a quarter that repeats the full year (ORCL, AZZ), and stubs shorter than 80 days after a new fiscal year.
    - `quarters_known_on(day)` also drops overlapping quarters after a change of fiscal year (FERG).
-   - Measured on 962 names, 25,768 quarters: four quarters add up to the stored TTM within 1% in 96% (revenue, EBIT), 97% (CFO) and 95% (capex) of windows. The TTM mixes old and restated periods, so a gap is not always an error here, and a match does not prove a restated quarter right.
-   - Known leftovers: a few quarters still read wrong because of the filer's tags (PLXS, CRS, LHX, IRM seen). A strategy must cross-check a jump against the TTM.
+   - Measured on 962 names, 25,770 quarters: four quarters add up to the stored TTM within 1% in 96% of windows (98% for CFO). The TTM mixes old and restated periods, so a gap is not always an error here, and a match does not prove a restated quarter right.
+   - Known leftovers: a few quarters still read wrong because of the filer's tags (CRS, LHX, WH seen), and capex is partial for filers that tag most of it with their own names (ETR). A strategy must cross-check a jump against the TTM.
    - `filed_at` is the 10-Q / 10-K date, some days after the earnings release (ORCL 12 days): validation is never early, at times late.
 2. Universe `small_cap` per Northstar §7, screened from the bulk file, then Yahoo bars for survivors. Measure run time and 429s before adding it to `make update-full`.
 3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST.

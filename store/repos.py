@@ -1218,7 +1218,7 @@ def prune_metric_ttm(
 
 
 # Days between two consecutive quarter ends.
-QUARTER_GAP = (60, 120)
+QUARTER_GAP = (80, 120)
 QUARTER_LENGTH = 91
 
 
