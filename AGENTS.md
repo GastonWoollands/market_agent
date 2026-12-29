@@ -3,7 +3,9 @@
 Personal US research terminal. Delayed data, no trading. UI name: Sector Panel.
 
 v1 is shipped. Decision-layer Phase 1.5 is in the contract: named desk metrics on Ideas (Valuation + Opportunities merged in Phase 1.16). `metric_fy` is the annual fact table. Piotroski F-Score and Altman Z are **not product** — do not show, pack, or rank on them.
-Do not implement remaining Northstar gaps (Form 4, Book, gems membership, filing excerpts, recommendation UI, Alpaca, scheduler, Pi host, `financial_fact` warehouse) unless `docs/northstar.md` §12 is updated to pull that item into the current phase.
+Do not implement remaining Northstar gaps (Form 4, filing excerpts, recommendation UI, Alpaca, in-process scheduler, Pi host, `financial_fact` warehouse) unless `docs/northstar.md` §12 is updated to pull that item into the current phase.
+
+The current order is "Strategies plan" in `docs/decision_layer_plan.md` (unattended runs, small caps, strategies, then the Book). Work one phase at a time.
 
 Read `docs/northstar.md` before changing product intent, schema meaning, or source stack.
 Read `docs/system.md` for orientation (job → table → API → UI).
@@ -36,7 +38,7 @@ Claude Code: `CLAUDE.md` imports this file. Skills are the same tree via `.claud
 - Yahoo ≤2 req/s, `auto_adjust=False`, HTTP 429 fails fast. Timeouts/5xx retry ≤3.
 - Writer: official `anthropic` / `google-genai` SDKs only. No LangChain. No tools. No live fetch.
 - Citation check must pass or keep yesterday’s report (`agent/citations.py`).
-- Do not add Redis, Kafka, Timescale, pgvector, scraping, or non-US listings without updating Northstar first.
+- Do not add Redis, Kafka, Timescale, pgvector, scraping, or non-US listings beyond the curated list (Northstar §7) without updating Northstar first.
   The one sanctioned unofficial endpoint is Cboe's daily market-statistics JSON (Northstar §6); never parse HTML.
 - Street EPS revisions are labeled vendor data. No analyst price targets or recommendation counts are stored; the writer never produces a target.
 
