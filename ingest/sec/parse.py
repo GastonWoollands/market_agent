@@ -548,6 +548,14 @@ def usable_ttm(metric: MetricTtm) -> bool:
     return True
 
 
+def deposits_held(payload: dict[str, Any], as_of: date) -> Decimal | None:
+    """Customer deposits on the balance sheet of `as_of`: large only at a bank."""
+    facts = payload.get("facts")
+    rows = _unit_rows(facts, "us-gaap", "Deposits", ("USD",)) if isinstance(facts, dict) else []
+    held = [row for row in rows if _as_date(row.get("end")) == as_of]
+    return _as_decimal(max(held, key=lambda row: str(row.get("filed")))["val"]) if held else None
+
+
 def fresh_ttm(
     metric: MetricTtm, *, today: date | None = None, max_age_days: int = TTM_MAX_AGE_DAYS
 ) -> bool:

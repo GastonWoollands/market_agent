@@ -48,7 +48,7 @@ This file is **not** the product contract. If intent, sources, universes, pages,
 | 1.20 | P/E for every name + operator scenarios | **P/E done** (branch `feat/pretrade-read`); scenarios contracted | P/E is display only, on Ticker, Compare and the peer table. Scenarios next |
 | R1 | Score validation (research) | Contracted 2026-11-08 | Quintile forward returns + IC of the Ideas rank; decides whether the rank shows in the pre-trade read |
 | Ops | Manual update in one command + backup | **Done** (branch `feat/manual-update`) | `make update` / `make update-full`. Scheduler and server deferred 2026-12-29 |
-| 2 | Quarterly facts + small caps (D) + foreign list (E) | Quarters **done** (branch `feat/metric-quarter`); D **next**, then E | `metric_quarter` with `filed_at`. Replaces the Gems universe |
+| 2 | Quarterly facts + small caps (D) + foreign list (E) | Quarters **done** (PR #48); D **done** (branch `feat/small-cap-universe`); E **next** | `metric_quarter` with `filed_at`. Replaces the Gems universe |
 | 2.1 | Strategy engine + validation, Turnaround first | Contracted 2026-12-29 | Report first, screen later |
 | 2.2 | The other four strategies + outcome log | Contracted 2026-12-29 | One validation report each |
 | 2.3 | Ideas by strategy + Today | Contracted 2026-12-29 | Prototype approved before code |
@@ -235,7 +235,11 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
    - Measured on 962 names, 25,768 quarters. Four quarters equal a filed full year (as first filed or as restated) within 1% in 99% of the company-year lines that have all four. Against the stored TTM it is 96% (98% for CFO); the TTM mixes old and restated periods, so a gap there is not always an error.
    - Known leftovers: a few quarters still read wrong because of the filer's tags (CRS, LHX, WH seen) or a reverse merger (RJET), revenue of a few names leaves a value and returns to it when the filer alternates tags (OVV, UNP, IRM), and capex is partial for filers that tag most of it with their own names (ETR). A strategy must cross-check a jump against the TTM.
    - `filed_at` is the 10-Q / 10-K date, some days after the earnings release (ORCL 12 days): validation is never early, at times late.
-2. Universe `small_cap` per Northstar §7, screened from the bulk file, then Yahoo bars for survivors. Measure run time and 429s before adding it to `make update-full`.
+2. Universe `small_cap` per Northstar §7. **Done:** `make small-caps` screens the bulk file, asks Yahoo for the survivors and stores filings and prices of those that pass.
+   - Measured 2026-12-29: 5,028 listings outside the valuation universe, 997 passed the filing rules before the bank rule and 968 after it, 621 members. No failed request and no 429 in 19 minutes (90 seconds of filings, the rest is Yahoo at 1 request per second).
+   - Positive EBITDA is not required: it would drop 60% of the names in the revenue band, turnarounds among them. 176 of the first 646 members had negative EBITDA.
+   - Not part of `make update-full` yet: no strategy reads these names, and it would add about 19 minutes. Decide in 2.1. Until then their prices and filings are as old as the last `make small-caps`.
+   - Limits: the revenue of insurers and lenders without deposits can also be partial; a strategy must not compare them on revenue.
 3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST.
 
 **Operator check:** quarters of 10 companies match their filings by hand, including one non-calendar fiscal year and one restatement; Yubico shows its Q3 2026 revenue in SEK with the vendor label.

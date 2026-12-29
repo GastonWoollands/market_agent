@@ -193,7 +193,7 @@ def ingest(
                     client, archive, tally, tickers=tickers, limit=limit
                 )
             else:
-                rows = _one_ticker_per_cik(listed)
+                rows = one_ticker_per_cik(listed)
                 if tickers:
                     wanted = {item.upper() for item in tickers}
                     rows = [item for item in rows if item.ticker.upper() in wanted]
@@ -285,7 +285,7 @@ def _refresh_stored(
                 if facts is None:
                     continue
                 payload, metric = facts
-                tally.fy_written += _write_facts(session, instrument_id, payload, metric)
+                tally.fy_written += write_facts(session, instrument_id, payload, metric)
                 tally.written += 1
         log.info(
             "sec refresh %s/%s written=%s",
@@ -382,7 +382,7 @@ def _write_members(
                 # current facts, so the Ticker page never shows rows from an older parse.
                 known = instrument_by_ticker(session, item.ticker)
                 if known is not None:
-                    tally.fy_written += _write_facts(session, known.id, payload, metric)
+                    tally.fy_written += write_facts(session, known.id, payload, metric)
                 continue
             instrument = upsert_instrument(
                 session,
@@ -396,7 +396,7 @@ def _write_members(
                 ),
             )
             session.flush()
-            tally.fy_written += _write_facts(session, instrument.id, payload, metric)
+            tally.fy_written += write_facts(session, instrument.id, payload, metric)
             ids.append(instrument.id)
             tally.written += 1
             if index % 500 == 0:
@@ -413,7 +413,7 @@ def _write_members(
         replace_membership(session, universe.id, ids)
 
 
-def _write_facts(session, instrument_id: int, payload: dict, metric) -> int:
+def write_facts(session, instrument_id: int, payload: dict, metric) -> int:
     """Replace one name's TTM history and quarters, upsert its FY rows. Returns FY rows."""
     snapshots = ttm_history_from_facts(payload, require_quarters=True)
     if metric is not None and metric.as_of not in {snap.as_of for snap in snapshots}:
@@ -470,7 +470,7 @@ def _write_fy_only(
     return fy_written, len(members)
 
 
-def _one_ticker_per_cik(rows):
+def one_ticker_per_cik(rows):
     best = {}
     for item in rows:
         current = best.get(item.cik)
