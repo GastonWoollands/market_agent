@@ -236,9 +236,10 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
    - Known leftovers: a few quarters still read wrong because of the filer's tags (CRS, LHX, WH seen) or a reverse merger (RJET), revenue of a few names leaves a value and returns to it when the filer alternates tags (OVV, UNP, IRM), and capex is partial for filers that tag most of it with their own names (ETR). A strategy must cross-check a jump against the TTM.
    - `filed_at` is the 10-Q / 10-K date, some days after the earnings release (ORCL 12 days): validation is never early, at times late.
 2. Universe `small_cap` per Northstar §7. **Done:** `make small-caps` screens the bulk file, asks Yahoo for the survivors and stores filings and prices of those that pass.
-   - Measured 2026-12-29: 5,028 listings outside the valuation universe, 997 passed the filing rules before the bank rule and 968 after it, 621 members. No failed request and no 429 in 19 minutes (90 seconds of filings, the rest is Yahoo at 1 request per second).
-   - Positive EBITDA is not required: it would drop 60% of the names in the revenue band, turnarounds among them. 176 of the first 646 members had negative EBITDA.
-   - Not part of `make update-full` yet: no strategy reads these names, and it would add about 19 minutes. Decide in 2.1. Until then their prices and filings are as old as the last `make small-caps`.
+   - Measured 2026-12-29: 5,028 companies outside the valuation universe, 985 passed the filing rules, 634 members. No failed request and no 429 in 21 minutes (under 2 minutes of filings, the rest is Yahoo at 1 request per second).
+   - The newest quarter must have its year-ago pair, on one fiscal calendar. A quarter missing in between does not exclude a name (PGEN); the strategy treats it as unknown.
+   - Positive EBITDA is not required: it would drop 60% of the names in the revenue band, turnarounds among them. 182 of the 634 members have negative EBITDA.
+   - Not part of `make update-full` yet: no strategy reads these names, and it would add about 21 minutes. Decide in 2.1. Until then their prices and filings are as old as the last `make small-caps`.
    - Limits: the revenue of insurers and lenders without deposits can also be partial; a strategy must not compare them on revenue.
 3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST.
 
