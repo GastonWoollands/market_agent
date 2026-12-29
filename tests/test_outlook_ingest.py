@@ -158,7 +158,14 @@ def test_catalysts_yaml_lists_published_2027_calendars() -> None:
         by_kind.setdefault(item.title if item.kind == "central_bank" else item.kind, set()).add(
             item.date
         )
-    assert date(2027, 1, 27) in by_kind["fomc"] and date(2027, 12, 8) in by_kind["fomc"]
+    # Revised by the Fed on 2026-11-12: no October decision, December moved to November.
+    fomc = {day for day in by_kind["fomc"] if day.year == 2027}
+    assert len(fomc) == 7 and max(fomc) == date(2027, 11, 17)
+    assert date(2027, 10, 27) not in fomc
+    assert len([day for day in by_kind["jolts"] if day.year == 2027]) == 12
+    assert len([day for day in by_kind["ism"] if day.year == 2027]) == 24
+    assert date(2027, 1, 13) in by_kind["beige_book"]
+    assert date(2027, 2, 3) in by_kind["treasury"]
     assert date(2027, 1, 13) in by_kind["cpi"] and date(2027, 12, 10) in by_kind["cpi"]
     assert date(2027, 1, 8) in by_kind["nfp"] and date(2027, 12, 3) in by_kind["nfp"]
     assert date(2027, 1, 28) in by_kind["gdp"] and date(2027, 12, 22) in by_kind["pce"]

@@ -12,7 +12,12 @@ from jobs.runtime import record_job
 from store.canonical import CalendarEvent
 from store.catalog import CatalystItem, CatalystsFile, load_catalysts
 from store.engine import session_scope
-from store.repos import event_count_for_source, universe_equity_tickers, upsert_events
+from store.repos import (
+    delete_dropped_events,
+    event_count_for_source,
+    universe_equity_tickers,
+    upsert_events,
+)
 from store.settings import settings
 
 log = logging.getLogger("jobs.ingest_calendar")
@@ -118,7 +123,8 @@ def ingest(*, skip_finnhub: bool = False) -> dict[str, int | list[str]]:
     yaml_events = events_from_yaml(load_catalysts())
     if not yaml_events:
         raise RuntimeError("catalysts.yaml is empty")
-    horizon = short_horizons(yaml_events, datetime.now(ET).date())
+    today = datetime.now(ET).date()
+    horizon = short_horizons(yaml_events, today)
     if horizon:
         log.warning(
             "catalysts.yaml ends within %sd for: %s; add the next official dates",
@@ -127,6 +133,12 @@ def ingest(*, skip_finnhub: bool = False) -> dict[str, int | list[str]]:
         )
     with session_scope() as session:
         yaml_rows = upsert_events(session, yaml_events)
+        # A date moved in the yaml has a new slug: without this the old one stays on screen.
+        dropped = delete_dropped_events(
+            session, source="yaml", keep=[item.slug for item in yaml_events], since=today
+        )
+    if dropped:
+        log.info("removed %s upcoming events no longer in catalysts.yaml", dropped)
 
     failures: list[str] = []
     earnings_rows = 0

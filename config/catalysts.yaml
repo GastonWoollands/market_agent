@@ -2,9 +2,9 @@
 # Times are America/New_York. Earnings come from Finnhub at runtime, not this file.
 # Decision day = second (last) day of two-day meetings.
 # Only dates published on the official calendar are listed; never estimate one.
-# 2027 dates read from the official pages on 2026-10-30. Not yet published then
-# (add when they are): JOLTS, FOMC minutes, Beige Book, Jackson Hole, Treasury
-# refunding. ISM's calendar sits behind a login, so ISM 2027 is not listed.
+# 2027 dates read on 2026-10-30; FOMC, JOLTS, ISM, Beige Book and Treasury on 2026-12-29.
+# Not published yet (add when they are): FOMC minutes, Beige Book after September,
+# Jackson Hole, Treasury refunding after February.
 # ingest_calendar warns when a kind's last listed date is near.
 
 timezone: America/New_York
@@ -25,9 +25,11 @@ default_times:
 
 fomc:
   # Decision day (second day of the meeting). Statement ~14:00 ET, presser ~14:30.
-  # Source: federalreserve.gov/monetarypolicy/fomccalendars.htm (2026; 2027 read 2026-10-30).
+  # Source: federalreserve.gov/monetarypolicy/fomccalendars.htm (2026; 2027 read 2026-12-29).
   # 2027 is tentative: "Each meeting date is tentative until confirmed at the meeting
-  # immediately preceding it."
+  # immediately preceding it." Revised 2026-11-12: December 7-8 moved to November 16-17, and
+  # October 26-27 is a strategy meeting with no policy decision, so it is not listed.
+  # Source: federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm
   - { date: 2026-01-28, title: FOMC decision, sep: false }
   - { date: 2026-03-18, title: FOMC decision + SEP, sep: true }
   - { date: 2026-04-29, title: FOMC decision, sep: false }
@@ -42,8 +44,7 @@ fomc:
   - { date: 2027-06-09, title: FOMC decision + SEP, sep: true }
   - { date: 2027-07-28, title: FOMC decision, sep: false }
   - { date: 2027-09-15, title: FOMC decision + SEP, sep: true }
-  - { date: 2027-10-27, title: FOMC decision, sep: false }
-  - { date: 2027-12-08, title: FOMC decision + SEP, sep: true }
+  - { date: 2027-11-17, title: FOMC decision + SEP, sep: true }
 
 cpi:
   # BLS CPI release 08:30 ET. Source: bls.gov/schedule/news_release/cpi.htm
@@ -122,11 +123,23 @@ gdp:
   - { date: 2027-12-22, title: GDP Q3 third estimate }
 
 jolts:
-  # BLS JOLTS 10:00 ET. Source: bls.gov/schedule/news_release/jolts.htm (2027 not published 2026-10-30).
+  # BLS JOLTS 10:00 ET. Source: bls.gov/schedule/news_release/jolts.htm (2027 read 2026-12-29).
   - { date: 2026-09-01, title: JOLTS (July) }
   - { date: 2026-09-29, title: JOLTS (August) }
   - { date: 2026-11-03, title: JOLTS (September) }
   - { date: 2026-12-01, title: JOLTS (October) }
+  - { date: 2027-01-05, title: JOLTS (November) }
+  - { date: 2027-02-02, title: JOLTS (December) }
+  - { date: 2027-03-09, title: JOLTS (January) }
+  - { date: 2027-03-30, title: JOLTS (February) }
+  - { date: 2027-05-04, title: JOLTS (March) }
+  - { date: 2027-06-02, title: JOLTS (April) }
+  - { date: 2027-06-29, title: JOLTS (May) }
+  - { date: 2027-08-03, title: JOLTS (June) }
+  - { date: 2027-08-31, title: JOLTS (July) }
+  - { date: 2027-10-05, title: JOLTS (August) }
+  - { date: 2027-11-02, title: JOLTS (September) }
+  - { date: 2027-12-01, title: JOLTS (October) }
 
 speech:
   # Chair appearances that reprice the front end. Do not list every Governor slot.
@@ -142,13 +155,22 @@ minutes:
 
 beige_book:
   # Source: federalreserve.gov/monetarypolicy/beige-book-default.htm
+  # 2027: chicagofed.org/research/data/data-release-calendar (lists up to September).
   - { date: 2026-09-02, title: Beige Book }
   - { date: 2026-10-14, title: Beige Book }
   - { date: 2026-11-25, title: Beige Book }
+  - { date: 2027-01-13, title: Beige Book }
+  - { date: 2027-03-03, title: Beige Book }
+  - { date: 2027-04-14, title: Beige Book }
+  - { date: 2027-05-26, title: Beige Book }
+  - { date: 2027-07-14, title: Beige Book }
+  - { date: 2027-09-01, title: Beige Book }
 
 ism:
   # Manufacturing = first business day; services = third. 10:00 ET.
   # Source: ismworld.org/supply-management-news-and-reports/reports/rob-report-calendar/
+  # That page needs a login. 2027 comes from its search extract and a published copy of it
+  # (yxinsights.com, 2026-12-16), which agree. January moves to the 5th / 7th (New Year).
   - { date: 2026-09-01, title: ISM Manufacturing (August) }
   - { date: 2026-09-03, title: ISM Services (August) }
   - { date: 2026-10-01, title: ISM Manufacturing (September) }
@@ -157,6 +179,30 @@ ism:
   - { date: 2026-11-04, title: ISM Services (October) }
   - { date: 2026-12-01, title: ISM Manufacturing (November) }
   - { date: 2026-12-03, title: ISM Services (November) }
+  - { date: 2027-01-05, title: ISM Manufacturing (December) }
+  - { date: 2027-01-07, title: ISM Services (December) }
+  - { date: 2027-02-01, title: ISM Manufacturing (January) }
+  - { date: 2027-02-03, title: ISM Services (January) }
+  - { date: 2027-03-01, title: ISM Manufacturing (February) }
+  - { date: 2027-03-03, title: ISM Services (February) }
+  - { date: 2027-04-01, title: ISM Manufacturing (March) }
+  - { date: 2027-04-05, title: ISM Services (March) }
+  - { date: 2027-05-03, title: ISM Manufacturing (April) }
+  - { date: 2027-05-05, title: ISM Services (April) }
+  - { date: 2027-06-01, title: ISM Manufacturing (May) }
+  - { date: 2027-06-03, title: ISM Services (May) }
+  - { date: 2027-07-01, title: ISM Manufacturing (June) }
+  - { date: 2027-07-06, title: ISM Services (June) }
+  - { date: 2027-08-02, title: ISM Manufacturing (July) }
+  - { date: 2027-08-04, title: ISM Services (July) }
+  - { date: 2027-09-01, title: ISM Manufacturing (August) }
+  - { date: 2027-09-03, title: ISM Services (August) }
+  - { date: 2027-10-01, title: ISM Manufacturing (September) }
+  - { date: 2027-10-05, title: ISM Services (September) }
+  - { date: 2027-11-01, title: ISM Manufacturing (October) }
+  - { date: 2027-11-03, title: ISM Services (October) }
+  - { date: 2027-12-01, title: ISM Manufacturing (November) }
+  - { date: 2027-12-03, title: ISM Services (November) }
 
 treasury:
   # Refunding announcements only, plus named cash-management buybacks on the
@@ -164,6 +210,7 @@ treasury:
   # Sources: home.treasury.gov quarterly refunding; Tentative-Buyback-Schedule.pdf (5 Aug 2026).
   - { date: 2026-09-09, title: Treasury cash-management buybacks }
   - { date: 2026-11-04, title: Treasury quarterly refunding }
+  - { date: 2027-02-03, title: Treasury quarterly refunding }
 
 other:
   - { date: 2026-11-03, title: US midterm elections, type: election }
