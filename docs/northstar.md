@@ -59,7 +59,7 @@ Every number on screen comes from Postgres. Vendors are never called from the UI
 - Piotroski F-Score or Altman Z as a screen, badge, rank input, or pack field. `metric_fy` stays; F/Z are not product
 - LLM “moat” scores or fit-percentage gauges
 - P/E or P/B as a **rank input**: the universe ranks on EV/EBITDA + FCF yield. P/E is **shown** for every name on Ticker and Compare (2026-12-24, §9); P/B and ROE for banks only, where EV/EBITDA does not apply
-- In-process job scheduler (APScheduler). Unattended runs are `cron` / `launchd` calling CLIs when you want them; until then, operators run `make` / `python -m jobs…`
+- In-process job scheduler (APScheduler). The operator triggers updates by hand with `make update` / `make update-full` (decided 2026-12-29). Unattended runs (`launchd`, server or Pi) are deferred
 
 Do not implement a non-goal because it appeared in an older plan. Change this section first.
 
@@ -293,7 +293,7 @@ Do not show sleeve unit-ranks (0–1) as the primary columns once those fields a
 
 ## 10. AI layer
 
-Unattended local = `cron` / `launchd` → Python job → Anthropic or Gemini (official SDKs). Template fallback when the API is down. No in-process scheduler. Ollama can wait.
+Unattended runs are deferred (2026-12-29): the operator triggers each update and the Outlook. SDK writer = Python job → Anthropic or Gemini (official SDKs). Template fallback when the API is down. No in-process scheduler. Ollama can wait.
 
 **Evidence pack** (Python, stored JSONB) includes index/sector returns, a precomputed macro snapshot (levels, bp/YoY deltas, `lag_days`, named facts), a `judgment` object (takeaways, tensions, watch, invalidation, outliers, co_moves, `policy_comms`), Risk-On, RRG, labeled Polymarket odds, stored headlines selected by one read-time rule set (`config/news_sources.yaml`, `analytics/news_rank.py`, shared with `GET /outlook`): drop blocked publishers and junk title patterns, drop duplicate stories, rank by publisher tier then recency, then cap per bucket (3 over 48h, 6 for the Finnhub wire; bucket = category, or category + ticker for company news); rows keep the vendor `summary` when present. Nothing is filtered at ingest, so rule changes apply to stored rows. last-72h official Fed `policy_items[]`, `sep` (latest SEP from FRED: medians by projection year, funds-rate range and central tendency, `median_vs_dff_bp`, `implied_25bp_moves_current_year`, `median_next_year`; only the current release is stored and a pack dated before it gets none; dots are anonymous, so no per-participant view) and `fomc_vote` (newest rate-decision statement through `as_of`: tally, unanimity, each dissenter with their own preferred action and direction, voters when listed, `complete` false when a capped body lost the dissent names; `analytics/fomc.py`), near vs later events, watchlist outliers, top opportunity rows, `regime`, `liquidity`, `anomalies`, same-day `yields_live` (Yahoo levels + bp), `extended_hours` (pre/post-market gaps from stored 5m bars vs the last daily close, outside the cash session only), `session.phase` (pre_open / intraday / after_close / closed, ET clock at build time), and a `sources[]` freshness table. `agent/pack.py`; the writer receives the compact `writer_pack` slice of it (headlines spread one per bucket first, up to 32, Finnhub wire three per round). Writer may quote packed policy excerpts only.
 
@@ -372,14 +372,14 @@ Shipped phases are listed in `decision_layer_plan.md`, not here.
 - No `filing_index` / `filing_excerpt` (Item 1A / Item 7). Still no `financial_fact` / `raw_payload` warehouse. Memo 10-Q field stays `unavailable`
 - **Pulled in 2026-11-08 (not shipped):** Ticker pre-trade read + risk flags, SBC-adjusted cash, debt maturities, earnings calendar for every stored name, Book with pre-trade risk and what-if, theses with triggers, reverse DCF. Order: `decision_layer_plan.md` "Pre-trade plan"
 - No constrained optimizer / rebalance plan (Phase 3b)
-- **Pulled in 2026-12-29 (not shipped):** unattended runs with a daily backup, `metric_quarter`, universes D and E, the five strategies with validation and outcome log, Ideas by strategy, Today. Order: `decision_layer_plan.md` "Strategies plan". `is_gem_candidate` on `quant_score` stays an unused flag
+- **Pulled in 2026-12-29 (not shipped):** `metric_quarter`, universes D and E, the five strategies with validation and outcome log, Ideas by strategy, Today. Order: `decision_layer_plan.md` "Strategies plan". `is_gem_candidate` on `quant_score` stays an unused flag
 - No recommendation rows or three-zone cards
 - No 13F institutional accumulation
 
 **Still out**
 
 - No Alpaca quote adapter
-- No in-process scheduler (`launchd` calling the CLIs is contracted)
+- No scheduler of any kind: updates are operator-triggered (`make update`, `make update-full`, 2026-12-29)
 - Pi host is allowed later (same compose); not a current task
 - Redis / GraphQL / extra fundamental vendors
 

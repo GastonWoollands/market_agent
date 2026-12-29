@@ -47,12 +47,12 @@ This file is **not** the product contract. If intent, sources, universes, pages,
 | 1.19 | Reverse DCF (implied growth) | Contracted 2026-11-08 | After 1.18 (needs SBC). Growth rate only, r grid 8/9/10% |
 | 1.20 | P/E for every name + operator scenarios | **P/E done** (branch `feat/pretrade-read`); scenarios contracted | P/E is display only, on Ticker, Compare and the peer table. Scenarios next |
 | R1 | Score validation (research) | Contracted 2026-11-08 | Quintile forward returns + IC of the Ideas rank; decides whether the rank shows in the pre-trade read |
-| Ops | Unattended runs + daily backup | Contracted 2026-12-29, **next** | `launchd` + `jobs.run_recipe` |
-| 2 | Quarterly facts + small caps (D) + foreign list (E) | Contracted 2026-12-29 | `metric_quarter` with `filed_at`. Replaces the Gems universe |
+| Ops | Manual update in one command + backup | **Done** (branch `feat/manual-update`) | `make update` / `make update-full`. Scheduler and server deferred 2026-12-29 |
+| 2 | Quarterly facts + small caps (D) + foreign list (E) | Contracted 2026-12-29, **next** | `metric_quarter` with `filed_at`. Replaces the Gems universe |
 | 2.1 | Strategy engine + validation, Turnaround first | Contracted 2026-12-29 | Report first, screen later |
 | 2.2 | The other four strategies + outcome log | Contracted 2026-12-29 | One validation report each |
 | 2.3 | Ideas by strategy + Today | Contracted 2026-12-29 | Prototype approved before code |
-| 3 | Book + pre-trade risk + what-if | Contracted 2026-11-08 | Holdings, risk contribution, VaR / ES, stress, sizing limit, "add X for $N". Needs `launchd` |
+| 3 | Book + pre-trade risk + what-if | Contracted 2026-11-08 | Holdings, risk contribution, VaR / ES, stress, sizing limit, "add X for $N". Needs a same-day `make update-full` |
 | 3.6 | Thesis + invalidation triggers | Contracted 2026-11-08 | After 3. Fixed trigger menu, entry snapshot, nightly check |
 | 3b | Constrained rebalance plan | Not started | After the Book is used; holdings-only min-vol first |
 | 4 | Form 4 + insider sleeve | Not started | Until then, omit the insider column (do not show 0.5) |
@@ -202,7 +202,7 @@ Cross-asset RRG on existing tape (TLT, GLD, UUP, HYG, EEM vs SPY). Sector breadt
 
 **Why.** The operator asked why the product does not find names like Yubico (Stockholm; about USD 282M market cap at the 2026-03-26 low, about USD 2.47B on 2026-12-29). It was out at every step: not a US listing, about USD 216M of TTM revenue against the $1B floor, 12-1 momentum of −72% at the low, and 82x EV/EBITDA today against the 60x rule. The planned Gems universe would also have missed the low ($300M cap floor, 15% growth). The Ideas rank is a value strategy, and 13 of 24 top-25 names with enough history had an EBITDA margin within 5% of its 5y high (34% of names below rank 100). Method and limits of the rough test: Northstar §9.
 
-**Operator decisions (2026-12-29).** US small caps plus a curated foreign list; separate strategies instead of one rank; all three horizons (under 6 months, 6–24 months, over 2 years); automation first, then detection, then the Book.
+**Operator decisions (2026-12-29).** US small caps plus a curated foreign list; separate strategies instead of one rank; all three horizons (under 6 months, 6–24 months, over 2 years); automation first, then detection, then the Book. Later the same day automation was reduced to manual triggers (see Ops).
 
 **Order.** This replaces the order in "Pre-trade plan" and "Suggested staffing order":
 
@@ -212,19 +212,23 @@ Ops ─ 2 quarters + universes ─ 2.1 Turnaround + validation ─ 2.2 other str
 
 1.18 follows Phase 2 because both change the SEC parser. 3.6 and 1.19 follow the Book. R1 is absorbed by 2.2: the current score is validated as the Value strategy.
 
-### Ops — unattended runs
+### Ops — manual update (rescoped 2026-12-29)
 
-1. `jobs.run_recipe <morning|close|nightly|weekly>`: runs the pipelines.md recipes in order, stops a chain when an input it needs fails, retries once, records the run in `job_run`. A lock prevents two recipes at once.
-2. `launchd` plists with `StartCalendarInterval`, installed by a script the operator runs. A Mac that was asleep starts the job on wake; one that was off does not. Time-bound jobs (options before the close) skip and say so when they start late.
-3. Daily `make dump` with rotation. This reopens the 2026-10-29 decision to wait for production.
+The operator turns the Mac off, so a local schedule would miss runs. A server or a Raspberry Pi was considered and deferred: the product stays local with manual triggers, to keep it simple.
+
+1. `make update`: prices, rates, news, odds, calendar, rotation, evidence pack. `make update-full`: backup first, then the same plus SEC filings and the whole valuation chain.
+2. A failed step skips only the steps that need it. One update at a time. The Mac does not idle to sleep during a run.
+3. The full run backs up to `data/backups/auto/` and keeps the newest 7. Same disk: it covers a bad write, not a broken Mac.
 4. The Outlook stays manual.
 
-**Operator check:** five business days with nothing run by hand and a freshness strip with no late item except Outlook; one dump restored into a scratch database.
+**Deferred:** `launchd`, server / Pi host, notifications. The commands are plain CLIs, so a scheduler can call them later.
+
+**Operator check:** one `make update-full` before the open or after a close leaves no late item on the freshness strip except Outlook.
 
 ### Phase 2 — quarterly facts and universes D and E
 
 1. `metric_quarter`: discrete revenue, gross profit when tagged, EBIT, CFO, capex, `filed_at`. The parser reads `filed` today only to pick the latest restatement; validation needs the value as first filed.
-2. Universe `small_cap` per Northstar §7, screened from the bulk file, then Yahoo bars for survivors. Measure run time and 429s before adding it to the nightly recipe.
+2. Universe `small_cap` per Northstar §7, screened from the bulk file, then Yahoo bars for survivors. Measure run time and 429s before adding it to `make update-full`.
 3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST.
 
 **Operator check:** quarters of 10 companies match their filings by hand, including one non-calendar fiscal year and one restatement; Yubico shows its Q3 2026 revenue in SEK with the vendor label.
@@ -275,11 +279,11 @@ Prototype → operator approval → API schema → UI. Known defects to close he
 4. `jobs.compute_portfolio` after `compute_risk`: delayed MV, weight, unrealized P&L, the risk read above → `portfolio_snapshot` JSONB with as-of. `job_run`, Makefile, pipelines.md.
 5. API: `GET/PUT /portfolio`, holdings CRUD (add hydrates like `POST /watchlist`: job helper, no vendor in the route), `GET /portfolio/what-if?ticker=&amount=` (read-time with the same `PortfolioRisk`, not persisted: before / after, cash check, sizing limit).
 6. Book tab: holdings, weights, P&L, sector stack, risk contribution bar, VaR / ES, stress table, correlated pairs. What-if box also on the Ticker page next to the pre-trade read. `StaleBadge`. No blotter, no Sharpe on the primary view.
-7. **Prerequisite:** `launchd` recipes (2026-11-03 review item 3). A risk read on stale bars is worse than none; the snapshot carries the bars' as-of and goes stale with the freshness strip.
+7. **Prerequisite:** a same-day `make update-full` (unattended runs deferred 2026-12-29). A risk read on stale bars is worse than none; the snapshot carries the bars' as-of and goes stale with the freshness strip.
 
 **Operator check:** with 3+ holdings, risk contributions sum to portfolio vol; the parametric VaR matches a hand calc on a 2-name fixture; a CRWV holding shows the proxy label until it has 252 sessions; what-if with amount > cash says so.
 
-**Depends on:** Phase 1.5, `launchd`. Can run in parallel with Phase 2.
+**Depends on:** Phase 1.5. Can run in parallel with Phase 2.
 
 ### Phase 3.5 — Book-aware Ideas (no optimizer)
 
@@ -680,8 +684,8 @@ Phase 1 warehouse ✓  (FY facts; F/Z removed)
 Operator / hygiene items found in the full review. Do these before or alongside Phase 3.
 
 1. **Writer keys — decided 2026-10-29: leave as is.** Gemini keys invalid and `ANTHROPIC_API_KEY` empty on purpose; the operator generates the Outlook manually (`/generate-outlook-manual`) each morning and afternoon to iterate on it. Automated `generate_outlook` / `generate_memos` write template fallbacks meanwhile.
-2. **Backups — reopened 2026-12-29.** Deferred until production on 2026-10-29; a daily `make dump` now ships with the Ops step of the Strategies plan.
-3. **Unattended runs.** `launchd` plists calling the existing CLIs for the morning / close / nightly recipes in pipelines.md §4 (no in-process scheduler).
+2. **Backups — reopened 2026-12-29.** Deferred until production on 2026-10-29; `make update-full` now dumps before it writes.
+3. **Unattended runs — deferred 2026-12-29 (manual triggers, see Ops).** `launchd` plists calling the existing CLIs for the morning / close / nightly recipes in pipelines.md §4 (no in-process scheduler).
 4. ~~**2027 catalysts.**~~ Done 2026-10-30: FOMC, CPI, NFP, GDP, PCE, ECB, BoE, BoJ 2027 from the official calendars. Still unpublished then: JOLTS, FOMC minutes, Beige Book, Jackson Hole, Treasury refunding; ISM's calendar needs a login. `ingest_calendar` logs `short_horizon` (series ending within 60 days) so the gaps surface on each run.
 5. ~~**Writer model.**~~ Done 2026-10-29: Anthropic default `claude-sonnet-5-5` (no `temperature`, `max_tokens` 16000, refusal / truncation → template).
 6. ~~**Finnhub earnings = 0.**~~ Done 2026-10-29: the unfiltered calendar is capped at 1500 rows; watchlist earnings are now fetched per symbol.
@@ -711,7 +715,7 @@ Market-signal phases 1.10–1.14 are on `main` (PRs #17–#21; migrations throug
    - `ingest_finra` twice a month.
    - `ingest_estimates` daily.
 
-   Item 3 below (`launchd`) is still open.
+   Item 3 below (`launchd`) was deferred 2026-12-29.
 4. **Coverage:**
    - APP, ABNB, BIIB and CRWV are out of the valuation universe (custom XBRL tags for capex / EBIT / debt).
    - Peers are sector + size, not business model; `config/peers.yaml` is the follow-up.
@@ -724,7 +728,7 @@ Market-signal phases 1.10–1.14 are on `main` (PRs #17–#21; migrations throug
 **Proposed order (2026-11-03, kept for history)**
 
 1. **Outlook integration:** fix the four pack defects and pack 1.10–1.14 with citations (`change-outlook-writer` skill).
-2. **Operations:** `launchd` plists for morning / in-session / close / evening / Friday / FINRA recipes (CLIs only, no in-process scheduler).
+2. **Operations (deferred 2026-12-29):** `launchd` plists for morning / in-session / close / evening / Friday / FINRA recipes (CLIs only, no in-process scheduler).
 3. **Phase 3 Book + 3.5 book-aware Opportunities.**
 4. **Ticker page consolidation.**
 5. Then 1.9 rotation panels, Phase 4 Form 4, Phase 2 Gems, Phase 5 excerpts, Phase 6 writer, Phase 7 cards.
@@ -755,6 +759,7 @@ Do not start Phase 7 until packs exist. Do not start a PR to “fix F-score for 
 | 2026-10-31 | Phases 1.6–1.9 added after a single-name deep-dive exposed TTM / debt defects. Northstar: Ticker + Compare pages; interest coverage in scope. |
 | 2026-10-31 | Phase 1.6 merged (PR #13). Phase 1.7: SIC sectors, `risk_stats`, EBIT / interest TTM, additive partial `ingest_sec`. |
 | 2026-10-31 | Phase 1.7 merged (PR #14). Phase 1.8: Ticker + Compare pages and APIs; facts refreshed for non-members. |
+| 2026-12-29 | Ops rescoped to manual triggers: `make update` / `make update-full` with a backup. `launchd`, server and Pi deferred. |
 | 2026-12-29 | Strategies plan contracted: Ops first, quarterly facts with filing dates, small caps (replaces Gems), curated foreign listings, five validated strategies instead of one rank, Today page. Backups reopened. |
 | 2026-12-28 | Valuation fix: newest quarter only (`no_multiple` rule), SEC debt read from more tags, hidden debt left unknown instead of zero. |
 | 2026-12-25 | Phase 1.17 + P/E of 1.20 built: pre-trade read with relations, cross-reads and three-state flags |

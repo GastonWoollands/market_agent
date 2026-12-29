@@ -4,7 +4,7 @@ How data gets into Postgres, when to run each job, and how to serve the UI.
 
 Product contract: [northstar.md](northstar.md). As-built map: [system.md](system.md). This file is the operator guide.
 
-Jobs are the only writers of market data. The API and UI never call Yahoo, FRED, SEC, or the LLM. There is no scheduler yet — you run CLIs (or `make` targets). Times below are **America/New_York**, the intended cadence if you later wire `cron` / `launchd`.
+Jobs are the only writers of market data. The API and UI never call Yahoo, FRED, SEC, or the LLM. There is no scheduler: you trigger updates (§4). Times below are **America/New_York**.
 
 ```text
 config yaml  +  vendor APIs
@@ -220,7 +220,22 @@ make yahoo yahoo-watch fred regime poly dynamics news fed-rss calendar pack outl
 
 ## 4. Recurring recipes
 
-Intended times if you automate later. Until then, run the same commands by hand.
+Two commands cover the normal week:
+
+| Command | When | What |
+|---|---|---|
+| `make update` | Any time, before reading Live or writing the Outlook | Prices (tape, watchlist), rates, regime, news, odds, calendar, rotation, evidence pack. A few minutes |
+| `make update-full` | Before the open (09:30 ET), so the last close is complete, or after 18:00 ET. Daily or at least weekly | Backup, all of the above, SEC filings, prices and valuation of every company, risk, credit, positioning, short interest, options, estimates. About 30 min (measured 2026-12-29) |
+
+- Each step prints `ok`, `failed` or `skipped` (a step it needs failed). The rest still runs. The full log is `data/logs/update.log`; the exit code is 1 when a step is missing.
+- During the session it works, but scores use partial-day prices until the next run.
+- Safe to run again after a failure or Ctrl-C: finished steps are saved. Only one update runs at a time.
+- The Mac does not idle to sleep during a run. Closing the lid still pauses it.
+- The full run stops before writing if the backup fails. It keeps 7 dumps in `data/backups/auto/`, on the same disk.
+- For cleaner option volatilities also run `make options` around 15:45 ET: after the close Yahoo shows widened quotes.
+- Not included: the Outlook, memos and `make sec-rebuild` (monthly).
+
+The recipes below list the same jobs one by one, for a partial run.
 
 ### Weekday morning (~07:30–07:45)
 
