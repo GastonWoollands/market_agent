@@ -9,7 +9,13 @@ from ingest.sec.quarters import QuarterHistory
 from store.canonical import MetricQuarter
 from store.catalog import CatalogInstrument
 from store.engine import engine
-from store.repos import quarters_known_on, replace_metric_quarters, upsert_instrument
+from store.models import MetricQuarter as QuarterRow
+from store.repos import (
+    quarter_chain,
+    quarters_known_on,
+    replace_metric_quarters,
+    upsert_instrument,
+)
 
 TODAY = date(2026, 12, 29)
 CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
@@ -135,6 +141,132 @@ def test_capex_is_positive_and_missing_lines_stay_empty() -> None:
     item = _versions(Revenues=_year()[:1], PaymentsToAcquirePropertyPlantAndEquipment=capex)[0]
     assert item.capex == 7
     assert item.gross_profit is None and item.ebit is None
+
+
+def _last(items: list[MetricQuarter], end: str) -> MetricQuarter:
+    return [item for item in items if str(item.period_end) == end][-1]
+
+
+def test_recast_year_does_not_overwrite_a_known_fourth_quarter() -> None:
+    """PPG: the nine months were refiled unchanged, then the next 10-K recast the year."""
+    rows = [
+        *_year(),
+        _row("2025-01-01", "2025-09-30", 330, "2026-11-01"),
+        _row("2025-01-01", "2025-12-31", 400, "2027-02-20", "10-K"),
+    ]
+    assert _last(_versions(Revenues=rows), "2025-12-31").revenue == 170
+
+
+def test_quarter_is_known_when_both_filings_were_on_the_new_basis() -> None:
+    """BTSG: the 9M filing had already restated the year before."""
+    rows = [
+        _row("2024-01-01", "2024-09-30", 320, "2024-11-01"),
+        _row("2024-01-01", "2024-12-31", 440, "2025-02-20", "10-K"),
+        _row("2025-01-01", "2025-09-30", 330, "2025-11-01"),
+        _row("2024-01-01", "2024-09-30", 220, "2025-11-01"),
+        _row("2025-01-01", "2025-12-31", 450, "2026-02-20", "10-K"),
+        _row("2024-01-01", "2024-12-31", 300, "2026-02-20", "10-K"),
+    ]
+    item = _last(_versions(Revenues=rows), "2025-12-31")
+    assert (item.revenue, item.filed_at) == (120, date(2026, 2, 20))
+
+
+def test_restatement_under_one_of_two_equal_tags_is_seen() -> None:
+    """DLTR: two tags carried the same revenue and only one was restated."""
+    old = _row("2025-01-01", "2025-03-31", 100, "2025-05-01")
+    items = _versions(
+        Revenues=[old],
+        **{CONTRACT: [old, _row("2025-01-01", "2025-03-31", 60, "2026-05-01")]},
+    )
+    assert [item.revenue for item in items] == [100, 60]
+
+
+def test_a_refiled_part_does_not_replace_the_total() -> None:
+    part = [_row("2025-01-01", "2025-03-31", 80, filed) for filed in ("2025-05-01", "2026-05-01")]
+    total = [
+        _row("2025-01-01", "2025-03-31", 100, "2025-05-01"),
+        _row("2026-01-01", "2026-03-31", 130, "2026-05-01"),
+    ]
+    items = _versions(Revenues=total, **{CONTRACT: part})
+    assert _last(items, "2025-03-31").revenue == 100
+
+
+def test_first_three_months_filed_after_the_half_year() -> None:
+    cfo = [
+        _row("2025-01-01", "2025-06-30", 25, "2025-08-01"),
+        _row("2025-01-01", "2025-03-31", 10, "2026-05-01"),
+    ]
+    item = _last(_versions(Revenues=_year(), **{CFO: cfo}), "2025-06-30")
+    assert (item.cfo, item.filed_at) == (15, date(2026, 5, 1))
+
+
+def test_negative_capex_difference_is_not_stored_as_spending() -> None:
+    capex = [
+        _row("2025-01-01", "2025-09-30", 227, "2025-11-01"),
+        _row("2025-01-01", "2025-12-31", 49, "2026-02-20", "10-K"),
+    ]
+    items = _versions(Revenues=_year(), PaymentsToAcquirePropertyPlantAndEquipment=capex)
+    assert _last(items, "2025-12-31").capex is None
+
+
+def test_half_year_mistagged_with_the_quarter_value_does_not_erase_it() -> None:
+    rows = [
+        _row("2025-01-01", "2025-03-31", 100, "2025-05-01"),
+        _row("2025-01-01", "2025-06-30", 210, "2025-08-01"),
+        _row("2025-01-01", "2025-06-30", 100, "2026-08-01"),
+    ]
+    assert _last(_versions(Revenues=rows), "2025-06-30").revenue == 110
+
+
+def test_two_values_in_one_filing_keep_the_total() -> None:
+    pair = [_row("2025-01-01", "2025-03-31", val, "2025-05-01") for val in (100, 48)]
+    assert _versions(Revenues=pair)[0].revenue == 100
+    assert _versions(Revenues=pair[::-1])[0].revenue == 100
+    drifted = [pair[0], _row("2025-01-02", "2025-03-31", 48, "2025-05-01")]
+    assert _versions(Revenues=drifted)[0].revenue == 100
+
+
+def test_zero_revenue_placeholder_does_not_hide_the_real_tag() -> None:
+    items = _versions(
+        Revenues=[_row("2025-01-01", "2025-03-31", 0, "2025-05-01")],
+        RevenueFromContractWithCustomerIncludingAssessedTax=_year()[:1],
+    )
+    assert [item.revenue for item in items] == [100]
+
+
+def test_one_recast_does_not_mark_every_later_year() -> None:
+    """TTD: a cash-flow change in 2024's half year must not hide the half years after it."""
+
+    def year(y: int, quarter: int, half: int) -> list[dict[str, object]]:
+        rows = []
+        for filed in (y, y + 1):
+            rows.append(_row(f"{y}-01-01", f"{y}-03-31", quarter, f"{filed}-05-01"))
+            rows.append(_row(f"{y}-01-01", f"{y}-06-30", half, f"{filed}-08-01"))
+        return rows
+
+    revenue = [_row(f"{y}-04-01", f"{y}-06-30", 100, f"{y}-08-01") for y in (2023, 2024, 2025)]
+    cfo = [*year(2023, 10, 25), *year(2024, 12, 30), *year(2025, 14, 35)]
+    cfo = [row for row in cfo if row["filed"] <= "2026-12-29"]
+    changed = next(r for r in cfo if r["val"] == 25 and r["filed"] == "2024-08-01")
+    changed["val"] = 45
+    items = _versions(Revenues=revenue, **{CFO: cfo})
+    assert _last(items, "2024-06-30").cfo == 18  # once both spans are filed again
+    assert [i.cfo for i in items if str(i.period_end) == "2025-06-30"] == [21]
+
+
+def test_chain_follows_the_newest_fiscal_calendar() -> None:
+    """FERG moved its year end from July to December and refiled the past."""
+    ends = [
+        date(2025, 1, 31), date(2025, 3, 31), date(2025, 4, 30), date(2025, 6, 30),
+        date(2025, 7, 31), date(2025, 9, 30), date(2025, 10, 31), date(2025, 12, 31),
+    ]  # fmt: skip
+    rows = [QuarterRow(period_end=end) for end in ends]
+    months = [row.period_end.month for row in quarter_chain(rows)]
+    assert months == [3, 6, 9, 12]
+    # Before the change only the old calendar was known.
+    old = [row for row in rows if row.period_end.month in (1, 4, 7, 10)]
+    assert quarter_chain(old) == old
+    assert quarter_chain([]) == []
 
 
 def _postgres_up() -> bool:

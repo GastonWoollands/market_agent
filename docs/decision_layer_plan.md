@@ -228,10 +228,11 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 ### Phase 2 — quarterly facts and universes D and E
 
 1. `metric_quarter`: discrete revenue, gross profit when tagged, EBIT, CFO, capex, `filed_at`. The parser reads `filed` today only to pick the latest restatement; validation needs the value as first filed. **Done:** `ingest/sec/quarters.py` replays each company's filings in order.
-   - Q4 is the year minus nine months. When that 10-K also changes prior years (a unit was sold), Q4 stays empty until the nine months are filed again.
-   - A quarter that repeats the full year (ORCL, AZZ) or negative revenue is ignored.
-   - Measured on 962 names, 25,775 quarters: four quarters add up to the stored TTM within 1% in 96% (revenue, capex), 97% (EBIT) and 98% (CFO) of windows. The TTM mixes old and restated periods, so a gap is not always an error here.
-   - Known leftovers: a few quarters still read wrong because of the filer's tags (PLXS, CRS, LHX seen). A strategy must cross-check a jump against the TTM.
+   - A missing quarter is the difference of two year-to-date spans, only when both count the same businesses. When a filing recasts one of them (a unit was sold), the quarter waits for the other, and a known quarter is not overwritten.
+   - Negative or placeholder revenue, and a quarter that repeats the full year (ORCL, AZZ), are ignored.
+   - `quarters_known_on(day)` also drops overlapping quarters after a change of fiscal year (FERG).
+   - Measured on 962 names, 25,768 quarters: four quarters add up to the stored TTM within 1% in 96% (revenue, EBIT), 97% (CFO) and 95% (capex) of windows. The TTM mixes old and restated periods, so a gap is not always an error here, and a match does not prove a restated quarter right.
+   - Known leftovers: a few quarters still read wrong because of the filer's tags (PLXS, CRS, LHX, IRM seen). A strategy must cross-check a jump against the TTM.
    - `filed_at` is the 10-Q / 10-K date, some days after the earnings release (ORCL 12 days): validation is never early, at times late.
 2. Universe `small_cap` per Northstar §7, screened from the bulk file, then Yahoo bars for survivors. Measure run time and 429s before adding it to `make update-full`.
 3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST.
