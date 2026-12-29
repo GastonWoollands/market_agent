@@ -38,6 +38,7 @@ from store.canonical import MetricQuarter
 HISTORY_YEARS = 7
 # Twelve to seventeen weeks: a two-month stub after a new fiscal year is not a quarter.
 QUARTER_DAYS = (80, 120)
+QUARTER_LENGTH = 91
 # Two filings of one period that differ by more than this are on different bases.
 RECAST_SHARE = Decimal("0.01")
 # A recast reaches the nine months up to nine months after the year (10-K, then the 10-Q).
@@ -72,6 +73,8 @@ class _Span:
     """The latest row of one period, with the dates its value or its basis moved."""
 
     row: _Row
+    opened: date
+    values: tuple[Decimal, ...]  # every number filed for it
     touched: date | None = None  # any change of value
     moved: date | None = None  # a change of basis, or first filed on a new one
 
@@ -126,6 +129,8 @@ class _Series:
         for row in taken:
             if _is_quarter(row.start, row.end):
                 known = self._quarters.get(row.end)
+                if known is not None and known.value and not row.value:
+                    continue  # a zero placeholder (XRAY), the spans still tell the quarter
                 if known is None or known.value != row.value:
                     known = _Quarter(row.value, row.filed, frozenset({row.rank}))
                     self._quarters[row.end] = known
@@ -142,16 +147,20 @@ class _Series:
         held = self._spans.get(key)
         if held is None:
             insort(self._ends[row.start], row.end)
-            self._spans[key] = _Span(row)
+            self._spans[key] = _Span(row, row.filed, (row.value,))
             return True
-        if row.rank > held.row.rank:
-            return False
+        if row.rank > held.row.rank or (row.value and row.value == -held.row.value):
+            return False  # PVH refiled its cash flow with the sign flipped
         if row.value == held.row.value:
             self._spans[key] = replace(held, row=row)
-        elif _same(row.value, held.row.value):
-            self._spans[key] = replace(held, row=row, touched=row.filed)
-        else:
-            self._spans[key] = _Span(row, touched=row.filed, moved=row.filed)
+            return True
+        moved = held.moved
+        if not _same(row.value, held.row.value):
+            # Back to a number filed before (CHD, after a pro forma): no new basis.
+            back = any(_same(row.value, value) for value in held.values)
+            moved = None if back else row.filed
+        values = (*held.values, row.value)
+        self._spans[key] = replace(held, row=row, values=values, touched=row.filed, moved=moved)
         return True
 
     def _open_on_new_basis(self, row: _Row) -> None:
@@ -177,19 +186,53 @@ class _Series:
         if first.row.rank != last.row.rank and not self._agree(first.row.rank, last.row.rank):
             return
         known = self._quarters.get(high)
+        value = last.row.value - first.row.value
         if known is None:
-            usable = _one_basis(first, last, first.moved, last.moved)
+            # A comparative that arrives after the longer span waits for it to be filed again.
+            usable = first.opened <= last.row.filed and _one_basis(
+                first, last, first.moved, last.moved
+            )
+            if first.moved is not None and first.moved > last.row.filed:
+                # Recast after the year was filed: the same recast, or a later one (HON)?
+                usable = usable and self._adds_up(start, high, value)
         else:
             changes = [span.touched for span in (first, last) if span.touched is not None]
-            usable = any(day > known.since for day in changes) and _one_basis(
-                first, last, first.touched, last.touched
+            usable = (
+                any(day > known.since for day in changes)
+                and _one_basis(first, last, first.touched, last.touched)
+                and (self._follows(first, last) or self._adds_up(start, high, value))
             )
-        value = last.row.value - first.row.value
         if not usable or (self._floor is not None and value < self._floor):
             return
         if known is None or known.value != value:
             ranks = frozenset({first.row.rank, last.row.rank})
             self._quarters[high] = _Quarter(value, filed, ranks)
+
+    def _follows(self, first: _Span, last: _Span) -> bool:
+        """The longer span changed last, after the quarter before it took the same change.
+
+        A unit sold in the third quarter: the first half is never restated, so the year does
+        not add up, yet the third and fourth quarters are both right (DOV).
+        """
+        if last.touched is None:
+            return False
+        if first.touched is None:
+            return True
+        before = self._quarters.get(first.row.end)
+        return (
+            first.touched <= last.touched and before is not None and before.since >= first.touched
+        )
+
+    def _adds_up(self, start: date, high: date, value: Decimal) -> bool:
+        """Whether the year so far still equals its quarters with this one revised.
+
+        Without it a fourth quarter could move while the third stays on the old basis (GEO).
+        """
+        parts = [item.value for end, item in self._quarters.items() if start < end < high]
+        if len(parts) + 1 != round((high - start).days / QUARTER_LENGTH):
+            return False
+        gap = abs(sum(parts, value) - self._spans[(start, high)].row.value)
+        return gap <= RECAST_SHARE * sum(map(abs, parts), abs(value))
 
 
 class _Line:
@@ -213,7 +256,8 @@ class _Line:
         self._merged = _Series(floor=floor, agree=self._agree)
         self._full_years: dict[Decimal, list[date]] = defaultdict(list)
         self._year_of: dict[date, date] = {}  # quarter end -> start of its fiscal year
-        self._chosen: dict[date, int] = {}  # start of the fiscal year -> tag
+        # Start of the fiscal year -> its tag, and the days of the span that chose it.
+        self._chosen: dict[date, tuple[int, int]] = {}
         self._values: dict[date, Decimal] = {}
         self.filings: dict[Filing, list[_Row]] = defaultdict(list)
         for rank, (taxonomy, concept) in enumerate(concepts):
@@ -250,7 +294,7 @@ class _Line:
         for row in rows:
             if row.value and row.days >= ANNUAL_DAYS[0]:
                 self._full_years[row.value].append(row.end)
-        rows = [row for row in rows if not self._repeats_the_year(row)]
+        rows = [row for row in rows if not self._is_mistagged(row, rows)]
         self._compare_tags(rows)
         self._merged.apply(rows)
         for rank, series in enumerate(self._tags):
@@ -266,34 +310,57 @@ class _Line:
 
     def _read_year(self, year: date, rows: list[_Row], used: set[int]) -> set[date]:
         ends = [end for end, start in self._year_of.items() if start == year]
-        rank = self._choose(year, ends, rows, used)
-        self._chosen[year] = rank
-        changed = set()
-        for end in ends:
-            value = self._quarter(rank, end)
-            if value is not None and value != self._values.get(end):
-                self._values[end] = value
-                changed.add(end)
-        return changed
-
-    def _choose(self, year: date, ends: list[date], rows: list[_Row], used: set[int]) -> int:
         longest = max(row.days for row in rows)
         best = self._best([row for row in rows if row.days >= longest - PERIOD_SLACK_DAYS])
-        held = self._chosen.get(year)
-        if held is None or held == best:
+        rank = self._choose(year, ends, rows, used, best, longest)
+        if self._chosen.get(year, (None, 0))[0] != rank or longest > self._chosen[year][1]:
+            self._chosen[year] = (rank, longest)
+        changed = set()
+        for end in ends:
+            value, known = self._quarter(rank, end), self._values.get(end)
+            if value is None or value == known:
+                continue
+            total = self._quarter(best, end)
+            if known is not None and total is not None and best != rank and _same(total, known):
+                continue  # the held tag now carries one part of the known total (IREN)
+            self._values[end] = value
+            changed.add(end)
+        return changed
+
+    def _choose(
+        self,
+        year: date,
+        ends: list[date],
+        rows: list[_Row],
+        used: set[int],
+        best: int,
+        longest: int,
+    ) -> int:
+        """The tag to read this fiscal year from, after one more filing."""
+        held, chosen_on = self._chosen.get(year, (best, 0))
+        if held == best:
             return best
+        carried = any(row.rank == held for row in rows)
         if self._agree(held, best):
             # Equal here, but the other tag's earlier spans may be mis-scaled (PLXS).
-            return held if any(row.rank == held for row in rows) else best
-        if held in used and all(row.rank != held for row in rows):
+            return held if carried else best
+        if carried and longest < chosen_on - PERIOD_SLACK_DAYS:
+            return held  # one quarter does not overrule the full year (DVN)
+        if held in used and not carried:
             return held  # the filer still uses the held tag: this one is a part of it
         # Different numbers: move the whole year to the new tag, or none of it.
-        covers = all(
-            self._quarter(best, end) is not None
+        pairs = [
+            (self._quarter(best, end), self._values.get(end, self._quarter(held, end)))
             for end in ends
-            if end in self._values or self._quarter(held, end) is not None
-        )
-        return best if covers else held
+        ]
+        pairs = [(new, old) for new, old in pairs if old is not None]
+        if any(new is None for new, _old in pairs):
+            return held
+        if self._sized:
+            return best  # a revenue tag left behind is a change of definition (PM, MA)
+        # Elsewhere a fraction of the held numbers is a part of them (MTDR capex).
+        part = 2 * sum(abs(new) for new, _old in pairs) < sum(abs(old) for _new, old in pairs)
+        return held if part else best
 
     def _best(self, rows: list[_Row]) -> int:
         """The total before its part, then the synonym order."""
@@ -339,10 +406,19 @@ class _Line:
                     seen[pair] = seen.get(pair, True) and _same(row.value, other)
         self._agreement.update(seen)
 
-    def _repeats_the_year(self, row: _Row) -> bool:
-        """Some 10-Ks tag the full year as the fourth quarter (ORCL, AZZ)."""
-        return _is_quarter(row.start, row.end) and any(
-            abs(end - row.end) <= _SLACK for end in self._full_years.get(row.value, ())
+    def _is_mistagged(self, row: _Row, rows: list[_Row]) -> bool:
+        if _is_quarter(row.start, row.end):
+            # Some 10-Ks tag the full year as the fourth quarter (ORCL, AZZ).
+            return any(abs(end - row.end) <= _SLACK for end in self._full_years.get(row.value, ()))
+        # The reverse: a comparative year that holds the quarter's number (FIX).
+        held = self._tags[row.rank].span_value(row.start, row.end)
+        return (
+            held is not None
+            and not _same(row.value, held)
+            and any(
+                other.rank == row.rank and other.value == row.value and other.days < row.days
+                for other in rows
+            )
         )
 
 
@@ -380,7 +456,8 @@ class QuarterHistory:
     """Replays one company's filings into dated versions of its quarters."""
 
     def __init__(self, payload: dict[str, Any], *, today: date | None = None) -> None:
-        self._cik = pad_cik(payload["cik"])
+        # Some bulk entries have no CIK; the TTM parser returns nothing for them too.
+        self._cik = pad_cik(payload["cik"]) if payload.get("cik") is not None else None
         self._start = (today or date.today()) - timedelta(days=HISTORY_YEARS * 365)
         facts = payload.get("facts")
         facts = facts if isinstance(facts, dict) else {}
@@ -397,6 +474,8 @@ class QuarterHistory:
         }
 
     def versions(self) -> list[MetricQuarter]:
+        if self._cik is None:
+            return []
         filings = sorted({filing for line in self._lines.values() for filing in line.filings})
         starts, ends = _Calendar(), _Calendar()
         for filing in filings:

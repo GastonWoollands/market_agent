@@ -105,7 +105,14 @@ def test_fourth_quarter_waits_when_the_10k_recasts_the_business() -> None:
         _row("2024-01-01", "2024-12-31", 300, "2026-02-20", "10-K"),
     ]
     assert "2025-12-31" not in [item[0] for item in _seen(_versions(Revenues=rows))]
-    refiled = [*rows, _row("2025-01-01", "2025-09-30", 240, "2026-11-01")]
+    # The next year's 10-Qs repeat each quarter without the unit, then the nine months.
+    refiled = [
+        *rows,
+        _row("2025-01-01", "2025-03-31", 70, "2026-05-01"),
+        _row("2025-04-01", "2025-06-30", 80, "2026-08-01"),
+        _row("2025-07-01", "2025-09-30", 90, "2026-11-01"),
+        _row("2025-01-01", "2025-09-30", 240, "2026-11-01"),
+    ]
     assert _seen(_versions(Revenues=refiled))[-1] == ("2025-12-31", "2026-11-01", 110)
 
 
@@ -195,9 +202,11 @@ def test_first_three_months_filed_after_the_half_year() -> None:
     cfo = [
         _row("2025-01-01", "2025-06-30", 25, "2025-08-01"),
         _row("2025-01-01", "2025-03-31", 10, "2026-05-01"),
+        _row("2025-01-01", "2025-06-30", 25, "2026-08-01"),
     ]
     item = _last(_versions(Revenues=_year(), **{CFO: cfo}), "2025-06-30")
-    assert (item.cfo, item.filed_at) == (15, date(2026, 5, 1))
+    # Not in May: the half year was not yet confirmed next to that comparative (RJET).
+    assert (item.cfo, item.filed_at) == (15, date(2026, 8, 1))
 
 
 def test_negative_capex_difference_is_not_stored_as_spending() -> None:
@@ -391,6 +400,120 @@ def test_first_date_does_not_depend_on_where_the_window_starts() -> None:
     facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": rows}}}}}
     late = QuarterHistory(facts, today=date(2032, 12, 20)).versions()
     assert _seen(late) == [("2025-12-31", "2026-02-20", 170)]
+
+
+def _refiled(values: list[int | None]) -> list[dict[str, object]]:
+    """The same spans as comparatives in the filings of 2026 and the 10-K of early 2027."""
+    ends = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"]
+    filed = ["2026-05-01", "2026-08-01", "2026-11-01", "2027-02-20"]
+    return [
+        _row("2025-01-01", end, val, day)
+        for end, val, day in zip(ends, values, filed, strict=False)
+        if val is not None
+    ]
+
+
+def _latest(items: list[MetricQuarter], name: str) -> list[int | None]:
+    values = {item.period_end: getattr(item, name) for item in items}
+    return [values[end] for end in sorted(values)]
+
+
+def test_a_single_quarter_does_not_flip_the_year_to_another_tag() -> None:
+    """DVN: total revenue is larger in the year, contract revenue in the first quarter."""
+    contract, total = [110, 200, 300, 390], [100, 210, 320, 430]
+    items = _versions(
+        Revenues=[*_spans(total), *_refiled(total)],
+        **{CONTRACT: [*_spans(contract), *_refiled(contract)]},
+    )
+    assert _latest(items, "revenue") == [100, 110, 110, 110]
+    assert max(item.filed_at for item in items) == date(2026, 2, 20)
+
+
+def test_fourth_quarter_is_not_revised_without_the_third() -> None:
+    """GEO restated nine months only; HON recast them again after the 10-K."""
+    cfo = [*_spans([80, 172, 312, 296]), *_refiled([80, 172, 228, 296])]
+    assert _latest(_versions(Revenues=_year(), **{CFO: cfo}), "cfo") == [80, 92, 140, -16]
+
+
+def test_unit_sold_mid_year_revises_the_quarters_after_it() -> None:
+    """DOV: first half never restated, third quarter and year without the unit."""
+    rows = [*_spans([20, 41, 63, 84]), *_refiled([20, 41, 58, 77])]
+    third = _row("2025-07-01", "2025-09-30", 20, "2026-11-01")
+    assert _latest(_versions(Revenues=[*rows, third]), "revenue") == [20, 21, 20, 19]
+
+
+def test_second_recast_after_the_10k_leaves_the_fourth_quarter_unknown() -> None:
+    """HON: the year is on one basis, nine months were recast again eight months later."""
+    prior = [
+        _row("2024-01-01", "2024-12-31", 440, "2025-02-20", "10-K"),
+        _row("2024-01-01", "2024-12-31", 300, "2026-02-20", "10-K"),
+    ]
+    rows = [*prior, *_spans([23, 47, 70, 81]), *_refiled([20, 41, 26])]
+    third = _row("2025-07-01", "2025-09-30", 9, "2026-11-01")
+    item = _last(_versions(Revenues=_year(), **{CFO: [*rows, third]}), "2025-12-31")
+    assert item.cfo is None
+
+
+def test_full_restatement_revises_every_quarter() -> None:
+    cfo = [*_spans([10, 25, 45, 70]), *_refiled([8, 20, 36, 56])]
+    assert _latest(_versions(Revenues=_year(), **{CFO: cfo}), "cfo") == [8, 12, 16, 20]
+
+
+def test_mistagged_comparatives_are_ignored() -> None:
+    """FIX tagged a quarter as the year; PVH flipped a sign; XRAY tagged zeros."""
+    good = _spans([209, 500, 888, 1315])
+    year_is_quarter = [
+        _row("2025-01-01", "2025-03-31", 209, "2026-05-01"),
+        _row("2025-01-01", "2025-12-31", 209, "2026-05-01"),
+    ]
+    flipped = _refiled([-209, -500, -888])
+    zeros = [_row("2025-04-01", "2025-06-30", 0, "2026-08-01")]
+    for bad in (year_is_quarter, flipped, zeros):
+        items = _versions(Revenues=_year(), **{CFO: [*good, *bad, *_refiled([209, 500, 888])]})
+        assert _latest(items, "cfo") == [209, 291, 388, 427]
+
+
+def test_total_moving_to_another_tag_keeps_the_known_revenue() -> None:
+    """IREN: the contract tag held the total, a year later only a small part of it."""
+    contract = [
+        _row("2025-07-01", "2025-09-30", 240, "2025-11-05"),
+        _row("2025-07-01", "2025-12-31", 500, "2026-02-05"),
+        _row("2025-07-01", "2025-09-30", 7, "2026-11-05"),
+    ]
+    total = [_row("2025-07-01", "2025-09-30", 240, "2026-11-05")]
+    items = _versions(Revenues=total, **{CONTRACT: contract})
+    assert _last(items, "2025-09-30").revenue == 240
+
+
+def test_revenue_tag_left_behind_moves_the_year_even_to_a_smaller_number() -> None:
+    """PM stopped reporting revenue with excise tax after the first quarter."""
+    gross = _spans([193])
+    items = _versions(Revenues=_spans([80, 170, 261, 352]), **{CONTRACT: gross})
+    assert _latest(items, "revenue") == [80, 90, 91, 91]
+
+
+def test_a_small_part_never_takes_over_a_settled_year() -> None:
+    """MTDR: the next 10-Q repeats only the smaller capex tag."""
+    part = [*_spans([8, 12, 26, 34]), *_refiled([8, 12])]
+    oil = "PaymentsToAcquireOilAndGasProperty"
+    items = _versions(Revenues=_year(), **{OTHER_CAPEX: _spans([55, 104, 168, 215]), oil: part})
+    assert _latest(items, "capex") == [55, 49, 64, 47]
+
+
+def test_a_value_that_returns_is_not_a_recast() -> None:
+    """CHD: the prior year read as a pro forma for a few months."""
+    rows = [
+        _row("2024-01-01", "2024-12-31", 440, "2025-02-20", "10-K"),
+        _row("2024-01-01", "2024-12-31", 18, "2025-05-01"),
+        *_year(),
+        _row("2024-01-01", "2024-12-31", 440, "2026-02-20", "10-K"),
+    ]
+    assert _last(_versions(Revenues=rows), "2025-12-31").filed_at == date(2026, 2, 20)
+
+
+def test_entry_without_a_cik_has_no_quarters() -> None:
+    facts = {"us-gaap": {"Revenues": {"units": {"USD": _year()}}}}
+    assert QuarterHistory({"facts": facts}, today=TODAY).versions() == []
 
 
 def test_chain_follows_the_newest_fiscal_calendar() -> None:

@@ -232,8 +232,8 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
    - A missing quarter is the difference of two year-to-date spans, only when both count the same businesses. When a filing recasts one of them (a unit was sold), the quarter waits for the other, and a known quarter is not overwritten.
    - Ignored: negative or placeholder revenue, a quarter that repeats the full year (ORCL, AZZ), and stubs shorter than 80 days after a new fiscal year.
    - `quarters_known_on(day)` also drops overlapping quarters after a change of fiscal year (FERG).
-   - Measured on 962 names, 25,770 quarters: four quarters add up to the stored TTM within 1% in 96% of windows (98% for CFO). The TTM mixes old and restated periods, so a gap is not always an error here, and a match does not prove a restated quarter right.
-   - Known leftovers: a few quarters still read wrong because of the filer's tags (CRS, LHX, WH seen), and capex is partial for filers that tag most of it with their own names (ETR). A strategy must cross-check a jump against the TTM.
+   - Measured on 962 names, 25,768 quarters. Four quarters equal a filed full year (as first filed or as restated) within 1% in 99% of the company-year lines that have all four. Against the stored TTM it is 96% (98% for CFO); the TTM mixes old and restated periods, so a gap there is not always an error.
+   - Known leftovers: a few quarters still read wrong because of the filer's tags (CRS, LHX, WH seen) or a reverse merger (RJET), revenue of a few names leaves a value and returns to it when the filer alternates tags (OVV, UNP, IRM), and capex is partial for filers that tag most of it with their own names (ETR). A strategy must cross-check a jump against the TTM.
    - `filed_at` is the 10-Q / 10-K date, some days after the earnings release (ORCL 12 days): validation is never early, at times late.
 2. Universe `small_cap` per Northstar §7, screened from the bulk file, then Yahoo bars for survivors. Measure run time and 429s before adding it to `make update-full`.
 3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST.
