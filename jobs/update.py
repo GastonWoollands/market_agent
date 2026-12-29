@@ -227,7 +227,7 @@ def main() -> None:
     parser.add_argument(
         "--full",
         action="store_true",
-        help="Also back up, read SEC filings and recompute every company (about 25 min).",
+        help="Also back up, read SEC filings and recompute every company (about 30 min).",
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")

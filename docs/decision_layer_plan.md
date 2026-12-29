@@ -223,7 +223,7 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 
 **Deferred:** `launchd`, server / Pi host, notifications. The commands are plain CLIs, so a scheduler can call them later.
 
-**Operator check:** one `make update-full` after a close leaves no late item on the freshness strip except Outlook.
+**Operator check:** one `make update-full` before the open or after a close leaves no late item on the freshness strip except Outlook.
 
 ### Phase 2 — quarterly facts and universes D and E
 
