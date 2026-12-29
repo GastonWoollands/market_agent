@@ -69,4 +69,4 @@ Edit yaml, not code, for lists:
 
 ## Gaps vs contract
 
-See Northstar §12. Ideas shows named desk metrics (EV/EBITDA, 5y %ile, FCF yield, ND/EBITDA, trap, accrual). F-score / Z are not computed (legacy columns NULL). No Book, Gems tab, Form 4, or filing excerpts. Insider stub is `0.5` in code — omit from the UI. No scheduler or Alpaca.
+See Northstar §12. Ideas shows named desk metrics (EV/EBITDA, 5y %ile, FCF yield, ND/EBITDA, trap, accrual). F-score / Z are not computed (legacy columns NULL). No Book, Gems tab, Form 4, or filing excerpts. Insider stub is `0.5` in code — omit from the UI. No scheduler (`make update` / `make update-full`) or Alpaca.

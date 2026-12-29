@@ -22,7 +22,7 @@ docker compose up -d db       # Postgres on host port 5433
 alembic upgrade head
 ```
 
-First load and recurring recipes: [pipelines.md](docs/pipelines.md). Serve with `make api` and `make web` (UI `http://localhost:3000`, health `http://localhost:8000/health`).
+First load: [pipelines.md](docs/pipelines.md). After that, `make update` refreshes the day and `make update-full` recomputes every company. Serve with `make api` and `make web` (UI `http://localhost:3000`, health `http://localhost:8000/health`).
 
 ## Config
 
