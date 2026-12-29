@@ -26,12 +26,13 @@ Give a single operator a dense, honest view of US markets, then a **decision lay
 
 - What macro and sectors are doing (**Live**, **Dynamics**)
 - What is cheap vs history and worth reading today (**Ideas**): EV/EBITDA vs own 5y, FCF yield, net debt / EBITDA, ranked within sector; trap flagged; data artifacts shown with the rule that keeps them out of the rank
+- Which names fit a **named strategy** (contracted 2026-12-29, not shipped): Turnaround, Growth, Quality at a fair price, Value, Revisions. Each has its own horizon, risk level, rules and measured record of hits **and losses** (§9). They replace the single Ideas rank as the way ideas are presented
 - Names you track (**Watchlist**)
 - A weekday morning **Outlook**: a pack-grounded structured brief (TL;DR → what happened → positioning → drivers → watch today → deep dives on macro / market / policy → invalidation → calendar; see §10.1) covering the US macro spine, what the tape and market-implied odds are pricing, and what is on the calendar in the next sessions
 - Fiscal-year **facts** on the valuation universe (`metric_fy`: revenue, earnings, CFO, assets, debt, equity) for growth, accrual, and gems screens. Not computed by the writer
 - A **pre-trade read** on every Ticker page (contracted 2026-11-08): seven named rows (valuation, cash, balance sheet / credit, trend, expectations, positioning, event) plus rule-based **risk flags**, so the operator sees what can go wrong before reading the detail. Warnings are colored; nothing is colored "good"; there is no composite verdict
 - A sized **Book** with pre-trade risk (contracted 2026-11-08): holdings + cash, per-position and portfolio risk, stress, an "add X for $N" what-if and a sizing limit, plus a **thesis** per name whose invalidation triggers are checked by a job against stored metrics
-- Later (not this phase): a **Gems** universe, three-zone recommendation cards, and a constrained rebalance **plan**. Delayed data; **no orders**. Snapshot numbers are packed Python, not LLM. Postgres holds derived screens; Redis is not in the stack.
+- Later (not this phase): three-zone recommendation cards, and a constrained rebalance **plan**. Delayed data; **no orders**. Snapshot numbers are packed Python, not LLM. Postgres holds derived screens; Redis is not in the stack.
 
 EA / UK / JP / globe appear as **FRED context series** (policy rate, FX, lag-stamped foreign 10Ys), not as non-US listings or a second terminal.
 
@@ -44,10 +45,10 @@ Every number on screen comes from Postgres. Vendors are never called from the UI
 - Trading, orders, paper fills
 - Real-time / WebSocket quotes
 - X / Twitter
-- Non-US listings as first-class (no `.L`, `.T`, CEDEARs). US-listed ADRs of foreign private issuers (20-F / 6-K filers on NYSE / Nasdaq) are US listings and are in scope from Phase 1.15, through a curated list only (§7)
+- Screening non-US exchanges, and CEDEARs. The one exception (2026-12-29) is a short **operator-curated** list of foreign listings (universe E, §7), shown but never ranked against US names. US-listed ADRs of foreign private issuers (20-F / 6-K filers on NYSE / Nasdaq) are US listings and are in scope from Phase 1.15, through a curated list only (§7)
 - Scraping Finviz, Investing.com, TradingView unofficial APIs, Google Finance RPC
 - Letting the writer search the web or call Yahoo/SEC at generation time
-- Microcap “venture” names without usable XBRL. A **Gems** universe ($300M–$2B market cap, revenue floor in `config/universes.yaml`) is contracted; membership is not built yet
+- Microcap “venture” names without usable XBRL. The **Small cap** universe (D, §7) is contracted with revenue, market-cap and liquidity floors; membership is not built yet
 - Redis, Kafka, TimescaleDB, pgvector — not until a measured need. Derived Postgres tables (`quant_score`, later `portfolio_snapshot` / `portfolio_plan`) are the cache
 - GraphQL; FMP / Polygon as extra market vendors (Yahoo + SEC cover prices and fundamentals)
 - A full XBRL `financial_fact` warehouse or raw EDGAR HTML in hot tables
@@ -71,14 +72,14 @@ Do not implement a non-goal because it appeared in an older plan. Change this se
 | **Live** | The read (stored Outlook `headline` / `live_md` / `expect`), regime & conditions band (growth/inflation/policy/volatility from `regime_snapshot`, Risk-On score, net liquidity), regime header (index, breadth, vol, duration, dollar, credit), global markets (`intl_section`), same-day Treasury yields (`yields_section`, bp moves), breakpoints (anomalies), outlier/co-move chips, Risk-On factors, today and the last two sessions’ catalysts, watchlist outliers, sector tape, Polymarket odds, existing FRED drill-down chart |
 | **Outlook** | Structured brief (§10.1 sections; legacy macro / market / near-term as fallback), numeric snapshot from the pack, news tape, near calendar, **sources freshness table** |
 | **Dynamics** | RRG, indexed relative performance, sector table, correlation, lead-lag |
-| **Ideas** | One grid for the valuation universe (Valuation + Opportunities merged, Phase 1.16). Shortlist (top 25) / All / Excluded. Named desk metrics (EV/EBITDA, own-5y %ile, FCF yield, ND/EBITDA, EBITDA 1y, 12-1) + sector-neutral rank + trap; names failing a data rule show the rule, never a rank; names without a comparable multiple show "no score". Memos on top names (gems **inside** the $1B+ universe until universe D ships). Insider column omitted until Form 4. `/valuation` and `/opportunities` redirect here |
+| **Ideas** | *As built; the strategy tabs below replace the single rank (contracted 2026-12-29).* One grid for the valuation universe (Valuation + Opportunities merged, Phase 1.16). Shortlist (top 25) / All / Excluded. Named desk metrics (EV/EBITDA, own-5y %ile, FCF yield, ND/EBITDA, EBITDA 1y, 12-1) + sector-neutral rank + trap; names failing a data rule show the rule, never a rank; names without a comparable multiple show "no score". Memos on top names (gems **inside** the $1B+ universe until universe D ships). Insider column omitted until Form 4. `/valuation` and `/opportunities` redirect here. **Contracted:** one tab per strategy, filters by horizon, risk and sector, and per name: why it appeared, a quarterly revenue and price chart, how much of the move was business and how much multiple, what invalidates it, and the strategy's validation status |
 | **Watchlist** | User tickers, quote cards, TradingView widget |
 | **Ticker** (`/t/[ticker]`) | One name in depth. Above the fold: the **pre-trade read** (seven rows, each a named number with as-of and source: valuation, cash generation, balance sheet / credit, trend, expectations, positioning, event) and **risk flags** (rules with yaml thresholds), then the thesis and Book position when they exist. Below, four collapsible sections: business numbers (FY + quarterly TTM, dilution), valuation & peers (own history, P/E, implied growth, operator scenarios, peer table), credit (implied bucket, curve, maturities), market (technicals, relative strength, risk, options, short interest, revisions). News and events last |
 | **Compare** | 2–6 tickers side by side: desk metrics, P/E, solvency, risk, 1y rebased performance, pairwise correlation, rank. Side by side only — swapping a holding is Book Phase 3.5 |
 | **Book** | Sized holdings + cash entered by the operator; weights, P&L, sector stack; portfolio vol, 1-month VaR / expected shortfall, risk contribution per position, top correlated pairs; historical and factor stress; "add X for $N" what-if with a sizing limit; theses with trigger state. Rebalance plan later (Phase 3b). **Contracted 2026-11-08, not shipped** |
-| **Gems** | Small/mid screen ($300M–$2B cap) — **not shipped** |
+| **Today** | What changed since the last session: new and dropped strategy names, risk flags on watchlist and Book names, next events, data that failed to refresh. Becomes the landing page; Live keeps the macro and tape detail. No console commands on screen. **Contracted 2026-12-29, not shipped**; prototype approved by the operator before code |
 
-**Honest constraint:** $1B+ TTM revenue is mid/large cap. “Early gems” here means *mispriced or improving quality names with full SEC history*, not seed-stage. The on-screen language is **multiple, yield, growth, leverage, cash conversion**, not sleeve unit-ranks. Recommendation cards (later) are three zones: header, desk snapshot, book impact if holdings exist. Explain is the ratios and their as-of dates. Not shipped.
+**Honest constraint:** a gem here is a *mispriced or improving name with filed quarters*, not seed-stage. There is no separate Gems tab: small caps appear inside the strategies. A strategy can confirm a turn after it is reported; it does not find the low, and it does not supply the product or theme insight behind a thesis. The on-screen language is **multiple, yield, growth, leverage, cash conversion**, not sleeve unit-ranks. Recommendation cards (later) are three zones: header, desk snapshot, book impact if holdings exist. Explain is the ratios and their as-of dates. Not shipped.
 
 ---
 
@@ -144,6 +145,8 @@ Frozen for v1. A new vendor is a contract change: update this section first. Cat
 | TTM metrics + valuation membership | SEC EDGAR companyfacts (bulk zip for full runs; per company for single names). US GAAP 10-K / 10-Q, and IFRS 20-F / 6-K for the curated foreign filers (§7). Includes share-based compensation (cash-flow add-back, YTD-differenced like CFO) and the 10-K debt maturity schedule (principal due in the next 12 months and in year two) | nightly / monthly |
 | Quarterly statements for curated foreign filers whose SEC XBRL has no recent quarters (20-F-only filers; 6-K quarters are often untagged) | Yahoo quarterly income / balance / cash-flow statements via `YahooClient`, same 2 req/s budget. Labeled vendor data (`metric_ttm.source = yahoo`). SEC wins on the same period; Yahoo only writes TTM points newer than the latest SEC point. Statements must be in USD (`financialCurrency`), or the name is skipped | nightly, with `ingest_sec` |
 | Fiscal-year snapshots (growth, accrual, gems inputs) | Same companyfacts (zip or per-CIK JSON); curated columns only | with `ingest_sec` |
+| Discrete quarters (revenue, gross profit when tagged, EBIT, CFO, capex) with the filing date | Same companyfacts bulk file, including each value's `filed` date (contracted 2026-12-29) | with `ingest_sec` |
+| Prices and quarterly statements for the curated foreign listings (universe E) | Yahoo via `YahooClient`, same 2 req/s budget, labeled vendor data (contracted 2026-12-29) | nightly |
 | Charts | TradingView widget | client-side, no ingest |
 | Credit curve: ICE BofA OAS + effective yield by rating (AAA…CCC), DGS1, Moody's Baa–Aaa, NFCI, STLFSI4 | FRED (catalog expansion, not a new vendor) | 06:00 ET |
 | Vol indices ^VIX9D, ^VIX3M, ^VVIX, ^SKEW | Yahoo, tape catalog in `config/universes.yaml` | 16:30 ET |
@@ -164,7 +167,7 @@ Frozen for v1. A new vendor is a contract change: update this section first. Cat
 
 **Kalshi / CFTC / FINRA:** read-only public endpoints, no account. Kalshi thin books are noisy, same UI label as Polymarket (market-implied). FINRA fixed-income datasets are market-wide aggregates behind a free credential; not ingested.
 
-Do not add scraping, unofficial APIs, or non-US listings beyond the Cboe exception above. Expanding the FRED catalog is not a new vendor. International **listings** stay out, but international **indices** (Nikkei, DAX, FTSE, HSI, CSI 300) and **EM ETFs** (EEM) via Yahoo are permitted for context.
+Do not add scraping or unofficial APIs beyond the Cboe exception above, or non-US listings beyond the curated universe E (§7). Expanding the FRED catalog is not a new vendor. No foreign exchange is screened, but international **indices** (Nikkei, DAX, FTSE, HSI, CSI 300) and **EM ETFs** (EEM) via Yahoo are permitted for context.
 
 ---
 
@@ -175,9 +178,12 @@ Do not add scraping, unofficial APIs, or non-US listings beyond the Cboe excepti
 | **A Tape** | US indices/ETFs + Treasury yield indices + international indices (Nikkei, DAX, FTSE, HSI, CSI 300) + EEM in `config/universes.yaml` | daily + quotes + 5m extended |
 | **B Valuation / Opportunity** | US NYSE/Nasdaq, TTM revenue ≥ $1B, usable XBRL, Yahoo history; plus the curated foreign filers in `valuation.foreign_filers` | daily bars + SEC TTM (Yahoo TTM for foreign filers when fresher) + fiscal-year facts + valuation + ratio snapshot / gem flag |
 | **C Watchlist** | user-defined | daily + 5m + TV chart |
-| **D Gems** | US listings, market cap $300M–$2B, TTM revenue floor in yaml, usable XBRL | **not built**; flags may appear on B via `quant_score.is_gem_candidate` |
+| **D Small cap** (contracted 2026-12-29) | US NYSE/Nasdaq, TTM revenue $50M–$1B, market cap $100M–$5B, minimum traded value in yaml, usable XBRL | **not built**; daily bars + discrete quarters + TTM + strategies |
+| **E Foreign listings** (contracted 2026-12-29) | Operator-curated in yaml: ticker, exchange, currency (first case: Yubico, Stockholm) | **not built**; daily bars + Yahoo quarters |
 
-Build B from SEC tickers + `companyfacts` (bulk zip). Rebuild membership monthly. A member whose last daily bar is older than the market's last five sessions (delisted, acquired) leaves B: `prune_valuation` removes it and its stored multiples, and only after a full, failure-free valuation price run. A monthly rebuild may re-list a dead name; the nightly prune drops it again. Its history stays in the database. **Foreign filers** enter B only through `config/universes.yaml` `valuation.foreign_filers` (ticker, ADR ratio, bank flag), never by the automatic screen: an ADR ratio other than 1 changes market cap and EV, and 20-F data is annual. They must report in USD; ARS reporters (YPF, PAM) stay out until a currency path is contracted. Floor: `config/universes.yaml` `valuation.min_revenue_usd`. Gems thresholds live in the same file under `gems`; do not Yahoo-ingest D until a later phase screens SEC-first.
+Build B from SEC tickers + `companyfacts` (bulk zip). Rebuild membership monthly. A member whose last daily bar is older than the market's last five sessions (delisted, acquired) leaves B: `prune_valuation` removes it and its stored multiples, and only after a full, failure-free valuation price run. A monthly rebuild may re-list a dead name; the nightly prune drops it again. Its history stays in the database. **Foreign filers** enter B only through `config/universes.yaml` `valuation.foreign_filers` (ticker, ADR ratio, bank flag), never by the automatic screen: an ADR ratio other than 1 changes market cap and EV, and 20-F data is annual. They must report in USD; ARS reporters (YPF, PAM) stay out until a currency path is contracted. Floor: `config/universes.yaml` `valuation.min_revenue_usd`. The D floors replace the `gems` block in the same file when Phase 2 ships; they are starting values, not validated ones.
+
+**Universe D** is screened from SEC facts first, so Yahoo is only asked for the survivors. On 2026-12-29 the SEC frames API showed about 1,010 NYSE/Nasdaq filers with 2025 revenue of $50M–$1B and both Q3 2025 and Q3 2026 revenue; about half tag gross profit, so margin rules on it are optional. **Universe E** enters by hand only. Prices and statements stay in the listing currency; a name whose statements use another currency is skipped. E names show the strategy's facts with their vendor label but are never ranked against US names and never count in a validation.
 
 ---
 
@@ -189,11 +195,12 @@ Keep vendor payloads out of hot tables. Polymarket `raw` JSONB is the exception.
 
 | Group | Tables | Purpose |
 |-------|--------|---------|
-| Identity | `instrument`, `universe`, `universe_member` | Tickers; `tape` / `valuation` / `watchlist` (later `gems`). `sector` = approximate GICS from the SEC SIC code (`config/sic_sectors.yaml`), `industry` = SEC `sicDescription` |
+| Identity | `instrument`, `universe`, `universe_member` | Tickers; `tape` / `valuation` / `watchlist` (later `small_cap`, `foreign`). `sector` = approximate GICS from the SEC SIC code (`config/sic_sectors.yaml`), `industry` = SEC `sicDescription` |
 | Market | `bar_daily`, `quote_latest`, `bar_intraday`, `stock_split` | Daily history, delayed last, 5m for tape ∪ watchlist only; Yahoo split events (closes are split-adjusted, SEC share counts are not) |
 | Macro | `macro_series`, `macro_observation`, `odds_snapshot`, `regime_snapshot` | FRED prints; Polymarket implied yes keyed by catalog slot; daily growth / inflation / policy / volatility classification from stored FRED |
 | Fundamentals | `metric_ttm`, `metric_fy` | Point-in-time TTM and fiscal-year facts from SEC companyfacts (no `financial_fact` warehouse). `metric_ttm.source` is `sec` or `yahoo` (curated foreign filers only, labeled vendor data). TTM net income and equity feed P/E, P/B, ROE for banks. FY is for growth, accrual, gems |
 | Derived | `valuation_daily`, `rrg_point`, `return_stats`, `risk_stats`, `opportunity_score`, `score_exclusion`, `quant_score` | Python → Postgres; the writer never computes these. `score_exclusion` lists valuation members kept out of the ranking by a data-quality rule, with the numbers behind it. `valuation_daily` rests on the newest stored quarter only: when that quarter cannot carry EV/EBITDA there is no row, and the name is listed under rule `no_multiple`. `risk_stats` is per-name vol / downside vol / beta / drawdown from adjusted closes. `quant_score` holds a gem flag and ratio snapshot; legacy `f_score` / `z_score` columns stay NULL |
+| Strategies (contracted 2026-12-29) | `metric_quarter`, `strategy_signal`, `signal_outcome`, `strategy_validation` | Discrete quarters with `filed_at`; the names each strategy emits per date with the rule inputs behind them; the forward result of every emitted name at 3, 6, 12 and 24 months; the stored validation report and status per strategy version |
 | News / calendar | `news_item`, `event_item`, `policy_item` | RSS headlines plus Finnhub `wire` / `company` rows (`summary` nullable, `query` = ticker for company); YAML catalysts (FOMC/CPI/PCE/NFP/GDP/JOLTS/speeches/minutes/Beige Book/ISM/Treasury/central banks) + Finnhub earnings; official Fed Board RSS (speech/statement/minutes/testimony excerpts) |
 | Agent | `evidence_pack`, `outlook_report`, `opportunity_memo`, `job_run` | Pack JSONB, briefs, memos, run log |
 | Book (contracted 2026-11-08) | `portfolio`, `portfolio_holding`, `portfolio_snapshot`; `book` universe | Operator-entered cash and holdings (shares, average cost, opened date). The `book` universe mirrors holdings so every scoped job (bars, risk, options, estimates, earnings) covers them. `portfolio_snapshot` is the job-computed risk read (JSONB) with its as-of |
@@ -219,6 +226,20 @@ valuation universe → data-quality filters → sleeve scores → rank → write
 ```
 
 Sleeves in `analytics/scores.py` are a **sort key**, not the grid: Cheap 0.30 (1 − own 5y EV/EBITDA percentile), Quality 0.25 (FCF margin and FCF yield), Change 0.20 (1y EBITDA growth), Setup 0.15 (12-1 momentum: 12 months, skipping the last), minus Risk (trap + net-debt/EBITDA vs 8x). Value trap = cheap + falling EBITDA. **Insider is omitted from the UI** until Form 4; do not display the stub 0.5. Accrual (CFO > net income from `metric_fy`) is a yes/no/unavailable **badge**, not a sleeve.
+
+**Strategies (contracted 2026-12-29).** The score above is a value strategy, not a list of every opportunity. A rough test (2026-12-29, 22 overlapping start months, today's $1B+ members, approximate score) found that its top decile held fewer later doublings than chance (0.76x) while revenue growth held more (1.88x). That is a reason to test, not proof. Ideas are therefore split by strategy:
+
+| Strategy | Horizon | Risk | Looks for |
+|---|---|---|---|
+| **Turnaround** | 6–24 months | High | Price at least 50% below its high, quarterly revenue going from falling to growing, stable margin, enough cash |
+| **Growth** | 6–24 months | High | Revenue accelerating, margin improving, low dilution |
+| **Quality at a fair price** | over 2 years | Medium | ROIC, cash conversion, low debt, reasonable multiple |
+| **Value** | over 2 years | Medium | The sleeves above, with EBITDA margin normalized so peak earnings do not read as cheap |
+| **Revisions** | under 6 months | High | Estimates rising, revenue and EPS surprising together, 12-1 momentum |
+
+Each strategy is a versioned set of rules in `analytics/strategies/` with thresholds in yaml. A name can appear in several; there is no combined score, target price or buy verdict. "Business or multiple" splits the price change into sales or EBITDA growth, multiple and share count.
+
+**Strategy validation.** Rules are written before they are measured. Inputs are used only from `filed_at`, with the value as first filed. The last 12 months are held out and read once. The report gives gains, falls of 50% or more and trading cost against random picks matched by sector and size. A strategy reads **experimental** until the operator accepts its report, and a failed one is never shown as tested. Yahoo lacks most delisted names, so history overstates results; the forward log in `signal_outcome` does not have that bias. No machine-learned ranking while the history is this short.
 
 **Desk metrics (the product language).** Every recommendation row is multiples, yields, growth, leverage, cash conversion:
 
@@ -335,7 +356,7 @@ GET /freshness
 GET /health
 ```
 
-`GET /ideas` returns every valuation member with a `status` (`ranked` / `excluded` / `no_score`), its score sleeves, its exclusion rules and the named desk-metric fields (`fcf_yield`, `nd_ebitda`, `accrual`); filtering and sorting happen in the browser. `GET /ticker/{ticker}` gains a `summary` block (the seven pre-trade rows and the risk flags). Book and thesis writes are operator input, like the watchlist; market data is still written only by jobs. The what-if is a read-time computation on stored rows and writes nothing. `GET /recommendations`, `GET /gems`, and `GET /portfolio/plan` are contracted; do not add them until that phase. No GraphQL.
+`GET /ideas` returns every valuation member with a `status` (`ranked` / `excluded` / `no_score`), its score sleeves, its exclusion rules and the named desk-metric fields (`fcf_yield`, `nd_ebitda`, `accrual`); filtering and sorting happen in the browser. With the strategies it takes `?strategy=`, and `GET /today` serves the landing page (both contracted 2026-12-29). `GET /ticker/{ticker}` gains a `summary` block (the seven pre-trade rows and the risk flags). Book and thesis writes are operator input, like the watchlist; market data is still written only by jobs. The what-if is a read-time computation on stored rows and writes nothing. `GET /recommendations` and `GET /portfolio/plan` are contracted; do not add them until that phase. No GraphQL.
 
 ---
 
@@ -351,14 +372,14 @@ Shipped phases are listed in `decision_layer_plan.md`, not here.
 - No `filing_index` / `filing_excerpt` (Item 1A / Item 7). Still no `financial_fact` / `raw_payload` warehouse. Memo 10-Q field stays `unavailable`
 - **Pulled in 2026-11-08 (not shipped):** Ticker pre-trade read + risk flags, SBC-adjusted cash, debt maturities, earnings calendar for every stored name, Book with pre-trade risk and what-if, theses with triggers, reverse DCF. Order: `decision_layer_plan.md` "Pre-trade plan"
 - No constrained optimizer / rebalance plan (Phase 3b)
-- No Gems universe membership or Yahoo gems ingest (`is_gem_candidate` on `quant_score` is a flag only)
+- **Pulled in 2026-12-29 (not shipped):** unattended runs with a daily backup, `metric_quarter`, universes D and E, the five strategies with validation and outcome log, Ideas by strategy, Today. Order: `decision_layer_plan.md` "Strategies plan". `is_gem_candidate` on `quant_score` stays an unused flag
 - No recommendation rows or three-zone cards
 - No 13F institutional accumulation
 
 **Still out**
 
 - No Alpaca quote adapter
-- No in-process scheduler
+- No in-process scheduler (`launchd` calling the CLIs is contracted)
 - Pi host is allowed later (same compose); not a current task
 - Redis / GraphQL / extra fundamental vendors
 
