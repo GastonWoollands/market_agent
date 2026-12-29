@@ -4,7 +4,7 @@ import argparse
 import logging
 import sys
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from store.catalog import CatalogInstrument, load_universes
 from store.engine import session_scope
 from store.repos import (
     ensure_membership,
+    facts_asked_directly_since,
     instrument_by_ticker,
     instruments_in_universe,
     instruments_in_universes,
@@ -52,6 +53,9 @@ REFRESH_UNIVERSES = ("valuation", "watchlist")
 REFRESH_BATCH = 50
 # Above this share of failed fetches the run does not date the dataset for the strip.
 MAX_FETCH_FAILURE_SHARE = 0.05
+# SEC gathers the bulk file's data some hours before publishing it. Names asked for directly
+# since then keep being asked for directly, or the file could undo an amended filing.
+BULK_BUILD_MARGIN = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,10 @@ class Tally:
     fy_written: int = 0
     listed: int = 0
     fetch_failed: int = 0
+    # Names answered by SEC directly in this run (also when it later fails).
+    direct: list[str] = field(default_factory=list)
+    # Names whose bulk entry may be older than what is stored: always asked for directly.
+    newer_than_bulk: frozenset[str] = frozenset()
     refetched: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     no_cik: list[str] = field(default_factory=list)
@@ -122,6 +130,7 @@ def ingest(
     limit: int | None = None,
     tickers: set[str] | None = None,
     fy_only: bool = False,
+    tally: Tally | None = None,
 ) -> dict[str, int | str | list[str] | None]:
     catalog = load_universes().valuation
     floor = Decimal(catalog.min_revenue_usd)
@@ -141,7 +150,7 @@ def ingest(
         zip_asked=refresh_zip or zip_path is not None,
     )
 
-    tally = Tally()
+    tally = tally or Tally()
     foreign: ForeignFilerSync | None = None
     # Date of the SEC data itself: today for per-CIK JSON, SEC's file date for a zip.
     facts_as_of = datetime.now(UTC).astimezone(ET).date()
@@ -162,6 +171,12 @@ def ingest(
                     raise RuntimeError("SEC rate limited") from exc
                 log.warning("companyfacts.zip unavailable (%s); per-CIK JSON", exc)
                 tally.failures.append(f"zip: {exc}")
+        if archive is not None:
+            published = datetime.fromtimestamp(archive.path.stat().st_mtime, UTC)
+            with session_scope() as session:
+                tally.newer_than_bulk = facts_asked_directly_since(
+                    session, published - BULK_BUILD_MARGIN
+                )
 
         try:
             if plan.mode != "fy_only":
@@ -173,7 +188,7 @@ def ingest(
                 _refresh_stored(client, archive, tally, tickers=tickers, limit=limit)
             elif plan.mode == "fy_only":
                 tally.fy_written, tally.listed = _write_fy_only(
-                    client, archive, tally.failures, tickers=tickers, limit=limit
+                    client, archive, tally, tickers=tickers, limit=limit
                 )
             else:
                 rows = _one_ticker_per_cik(listed)
@@ -226,6 +241,7 @@ def ingest(
         "failures": tally.failures,
         "no_cik": tally.no_cik,
         "refetched": tally.refetched,
+        "direct": tally.direct,
         "facts_source": "per_cik" if archive is None else "zip",
         "mode": plan.mode,
         "facts_as_of": facts_as_of.isoformat() if dated else None,
@@ -284,7 +300,7 @@ def _current_facts(
 
     Writing prunes the periods the payload lacks, so an older file would delete a newer quarter.
     """
-    if archive is not None:
+    if archive is not None and ticker not in tally.newer_than_bulk:
         # A bad bulk entry is not a failure yet: the per-CIK request below has the last word.
         facts = _parsed(_fetch(client, archive, cik, ticker, Tally()), ticker, Tally())
         if facts is not None:
@@ -309,9 +325,11 @@ def _parsed(
 
 def _fetch(client, archive, cik: str, ticker: str, tally: Tally) -> dict | None:
     try:
-        if archive is not None:
+        if archive is not None and ticker not in tally.newer_than_bulk:
             return archive.load(cik)
-        return client.fetch_companyfacts(cik)
+        payload = client.fetch_companyfacts(cik)
+        tally.direct.append(ticker)
+        return payload
     except (SecHttpError, SecParseError, SecError, ValueError) as exc:
         tally.failures.append(f"{ticker}: {exc}")
         tally.fetch_failed += 1
@@ -411,7 +429,7 @@ def _write_facts(session, instrument_id: int, payload: dict, metric) -> int:
 def _write_fy_only(
     client,
     archive,
-    failures: list[str],
+    tally: Tally,
     *,
     tickers: set[str] | None,
     limit: int | None,
@@ -431,24 +449,15 @@ def _write_fy_only(
     with session_scope() as session:
         for index, (instrument_id, ticker, cik) in enumerate(members, start=1):
             if not cik:
-                failures.append(f"{ticker}: missing cik")
+                tally.failures.append(f"{ticker}: missing cik")
                 continue
-            try:
-                if archive is not None:
-                    payload = archive.load(cik)
-                else:
-                    payload = client.fetch_companyfacts(cik)
-            except (SecHttpError, SecParseError, SecError, ValueError) as exc:
-                failures.append(f"{ticker}: {exc}")
-                if isinstance(exc, SecHttpError) and exc.status_code == 429:
-                    raise RuntimeError("SEC rate limited") from exc
-                continue
+            payload = _fetch(client, archive, cik, ticker, tally)
             if not payload:
                 continue
             try:
                 snapshots = fy_history_from_facts(payload)
             except (SecParseError, ValueError) as exc:
-                failures.append(f"{ticker}: {exc}")
+                tally.failures.append(f"{ticker}: {exc}")
                 continue
             for snap in snapshots:
                 upsert_metric_fy(session, instrument_id, snap)
@@ -523,6 +532,7 @@ def main() -> None:
         "fy_written": 0,
         "failures": [],
     }
+    tally = Tally()
     try:
         result = ingest(
             rebuild=args.rebuild,
@@ -532,6 +542,7 @@ def main() -> None:
             limit=args.limit,
             tickers=selected,
             fy_only=args.fy_only,
+            tally=tally,
         )
     except Exception as exc:
         record_job(
@@ -539,7 +550,7 @@ def main() -> None:
             status="error",
             rows_written=int(result.get("written") or 0),
             error=str(exc),
-            extra={"failures": result.get("failures", [])},
+            extra={"failures": tally.failures, "direct": tally.direct},
         )
         log.exception("ingest_sec failed")
         raise SystemExit(1) from exc
@@ -555,6 +566,7 @@ def main() -> None:
             "failures": result["failures"],
             "no_cik": result["no_cik"],
             "refetched": result["refetched"],
+            "direct": result["direct"],
             "facts_source": result["facts_source"],
             "source": "sec",
             "mode": result["mode"],

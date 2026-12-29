@@ -39,6 +39,16 @@ ZIP_MIN_BYTES = 1_000_000
 # A cut connection resumes where it stopped; give up after this many tries without new bytes.
 DOWNLOAD_STALLS = 5
 DOWNLOAD_TIMEOUT = 30.0
+# SEC can swap the file while it is being read; start over with the new one this many times.
+DOWNLOAD_RESTARTS = 3
+# SEC serves at 1-5 MB/s on good days and about 33 KB/s per connection on bad ones (11 hours).
+# Every minute the rest is projected at that minute's speed; beyond this it is not worth it.
+DOWNLOAD_CHECK_SECONDS = 60.0
+DOWNLOAD_MAX_REMAINING = 3600.0
+
+
+class _FileChanged(SecHttpError):
+    """SEC published a new bulk file while the old one was being downloaded."""
 
 
 @dataclass(frozen=True)
@@ -89,6 +99,14 @@ class CompanyFactsArchive:
         return None
 
 
+def _opens_as_zip(path: Path) -> bool:
+    try:
+        with ZipFile(path):
+            return True
+    except (BadZipFile, OSError):
+        return False
+
+
 class SecClient:
     """Official EDGAR tickers + companyfacts. Do not scrape EDGAR HTML or add edgartools."""
 
@@ -101,6 +119,7 @@ class SecClient:
         client: httpx.Client | None = None,
         cache_dir: Path | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         ua = user_agent.strip()
         if not ua:
@@ -109,6 +128,7 @@ class SecClient:
         self._owns_client = client is None
         self._cache = cache_dir or DEFAULT_CACHE
         self._sleep = sleep
+        self._clock = clock
         self._http = client or httpx.Client(
             timeout=timeout,
             follow_redirects=True,
@@ -136,20 +156,30 @@ class SecClient:
     def ensure_facts_zip(self, *, refresh: bool = False, max_age: timedelta | None = None) -> Path:
         """Local bulk file, downloaded only when SEC has published a different one.
 
-        When SEC cannot be reached the local copy is used, unless it is older than `max_age`.
+        When SEC cannot be reached, or would take hours, the local copy is used, unless it is
+        older than `max_age`. Without `max_age` any copy will do, so a slow download is only
+        abandoned for a recent one.
         """
         self._cache.mkdir(parents=True, exist_ok=True)
         path = self._cache / "companyfacts.zip"
         try:
-            remote = self._remote_zip()
-            if not refresh and path.exists() and remote.matches(path):
-                return path
-            self._download(remote, path)
+            patient = max_age is None and not self._recent(path)
+            for left in reversed(range(DOWNLOAD_RESTARTS)):
+                remote = self._remote_zip()
+                if not refresh and path.exists() and remote.matches(path):
+                    break
+                try:
+                    self._download(remote, path, patient=patient)
+                    break
+                except _FileChanged:
+                    if left == 0:
+                        raise
+                    log.info("companyfacts.zip changed during the download; starting over")
             return path
-        except (SecHttpError, httpx.HTTPError) as exc:
+        except (SecHttpError, httpx.HTTPError, OSError) as exc:
             if isinstance(exc, SecHttpError) and exc.status_code == 429:
                 raise
-            if not path.exists() or path.stat().st_size < ZIP_MIN_BYTES:
+            if not _opens_as_zip(path):
                 raise SecHttpError(f"companyfacts.zip download failed ({exc})") from exc
             age = time.time() - path.stat().st_mtime
             if max_age is not None and age > max_age.total_seconds():
@@ -188,6 +218,12 @@ class SecClient:
         except ValueError as exc:
             raise SecParseError("response is not JSON") from exc
 
+    @staticmethod
+    def _recent(path: Path) -> bool:
+        if not path.exists():
+            return False
+        return time.time() - path.stat().st_mtime <= ZIP_MAX_AGE.total_seconds()
+
     def _remote_zip(self) -> RemoteFile:
         response = http_request(self._http, self._bucket, "HEAD", FACTS_ZIP_URL, sleep=self._sleep)
         self._raise_http(response)
@@ -203,26 +239,24 @@ class SecClient:
             raise SecHttpError("companyfacts.zip: too small")
         return remote
 
-    def _download(self, remote: RemoteFile, path: Path) -> None:
+    def _download(self, remote: RemoteFile, path: Path, *, patient: bool) -> None:
         """Fetch to a .part file, resuming cuts; replace `path` only with a complete zip."""
         tmp = path.with_suffix(".zip.part")
         try:
             with tmp.open("wb") as handle:
-                self._fetch_ranges(remote, handle)
+                self._fetch_ranges(remote, handle, patient=patient)
             if tmp.stat().st_size != remote.size:
                 raise SecHttpError("companyfacts.zip: incomplete download")
-            try:
-                with ZipFile(tmp):
-                    pass
-            except BadZipFile as exc:
-                raise SecHttpError("companyfacts.zip: not a valid zip") from exc
+            if not _opens_as_zip(tmp):
+                raise SecHttpError("companyfacts.zip: not a valid zip")
             os.utime(tmp, (remote.published, remote.published))
             tmp.replace(path)
         finally:
             tmp.unlink(missing_ok=True)
 
-    def _fetch_ranges(self, remote: RemoteFile, handle: BinaryIO) -> None:
+    def _fetch_ranges(self, remote: RemoteFile, handle: BinaryIO, *, patient: bool) -> None:
         stalls = 0
+        checked_at, checked_bytes = self._clock(), 0
         while handle.tell() < remote.size:
             start = handle.tell()
             self._bucket.acquire()
@@ -240,9 +274,19 @@ class SecClient:
                     if response.status_code < 500:
                         self._raise_http(response)
                         if response.status_code != 206:
-                            raise SecHttpError("companyfacts.zip changed during the download")
+                            raise _FileChanged("companyfacts.zip changed during the download")
                         for chunk in response.iter_raw():
                             handle.write(chunk)
+                            elapsed = self._clock() - checked_at
+                            if patient or elapsed < DOWNLOAD_CHECK_SECONDS:
+                                continue
+                            done = handle.tell()
+                            speed = (done - checked_bytes) / elapsed
+                            if remote.size - done > speed * DOWNLOAD_MAX_REMAINING:
+                                raise SecHttpError(
+                                    f"companyfacts.zip too slow ({speed / 1024:.0f} KB/s)"
+                                )
+                            checked_at, checked_bytes = self._clock(), done
                     else:
                         error = SecHttpError(f"HTTP {response.status_code}")
             except httpx.HTTPError as exc:
