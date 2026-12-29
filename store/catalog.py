@@ -243,7 +243,7 @@ def load_news_sources() -> NewsSourcesFile:
 
 
 class CatalystItem(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     date: date
     title: str
@@ -253,6 +253,9 @@ class CatalystItem(BaseModel):
 
 
 class CatalystsFile(BaseModel):
+    # A mistyped section must fail: ingest_calendar deletes events that left the file.
+    model_config = ConfigDict(extra="forbid")
+
     timezone: str = "America/New_York"
     default_times: dict[str, str] = Field(default_factory=dict)
     fomc: list[CatalystItem] = Field(default_factory=list)
