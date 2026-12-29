@@ -275,6 +275,21 @@ class MetricTtm(BaseModel):
     equity: Decimal | None = None
 
 
+class MetricQuarter(BaseModel):
+    """One discrete quarter as known on `filed_at`. A restatement is a new version."""
+
+    model_config = ConfigDict(frozen=True)
+
+    cik: str
+    period_end: date
+    filed_at: date
+    revenue: Decimal
+    gross_profit: Decimal | None = None
+    ebit: Decimal | None = None
+    cfo: Decimal | None = None
+    capex: Decimal | None = None
+
+
 class QuarterlyStatement(BaseModel):
     """One quarter of Yahoo income / balance / cash-flow lines (vendor data, Phase 1.15).
 

@@ -431,7 +431,7 @@ Both write to `outlook_report` table. UI displays latest for the date.
 | `jobs.ingest_calendar` | `event_item` | `--skip-finnhub` |
 | `jobs.build_pack` | `evidence_pack` | `--as-of YYYY-MM-DD` |
 | `jobs.generate_outlook` | `outlook_report` | `--template`, `--as-of`, `--provider`, `--model` |
-| `jobs.ingest_sec` | `metric_ttm` (`source` sec, or yahoo for curated foreign filers), `metric_fy`; valuation membership only with `--rebuild`, plus the curated foreign filers on every run | `--rebuild`, `--refresh-zip`, `--zip PATH`, `--per-cik`, `--tickers`, `--limit`, `--fy-only` |
+| `jobs.ingest_sec` | `metric_ttm` (`source` sec, or yahoo for curated foreign filers), `metric_quarter` (SEC only, every filed version), `metric_fy`; valuation membership only with `--rebuild`, plus the curated foreign filers on every run | `--rebuild`, `--refresh-zip`, `--zip PATH`, `--per-cik`, `--tickers`, `--limit`, `--fy-only` |
 | `jobs.prune_valuation` | removes stale `universe_member` (valuation) rows and their `valuation_daily` | `--dry-run` |
 | `jobs.compute_valuation` | `valuation_daily` | — |
 | `jobs.compute_quant` | `quant_score` (gem flag / ratios) | — |

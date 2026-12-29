@@ -545,6 +545,29 @@ class MetricTtm(Base):
     instrument: Mapped[Instrument] = relationship()
 
 
+class MetricQuarter(Base):
+    """Discrete quarters, append-style: a restatement is a new row with its own `filed_at`.
+
+    As known on day D = the newest `filed_at` ≤ D; as first filed = the oldest.
+    """
+
+    __tablename__ = "metric_quarter"
+
+    instrument_id: Mapped[int] = mapped_column(
+        ForeignKey("instrument.id", ondelete="CASCADE"), primary_key=True
+    )
+    period_end: Mapped[date] = mapped_column(Date, primary_key=True)
+    filed_at: Mapped[date] = mapped_column(Date, primary_key=True)
+    revenue: Mapped[Decimal] = mapped_column(Numeric(20, 2), nullable=False)
+    gross_profit: Mapped[Decimal | None] = mapped_column(Numeric(20, 2))
+    ebit: Mapped[Decimal | None] = mapped_column(Numeric(20, 2))
+    cfo: Mapped[Decimal | None] = mapped_column(Numeric(20, 2))
+    capex: Mapped[Decimal | None] = mapped_column(Numeric(20, 2))
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    instrument: Mapped[Instrument] = relationship()
+
+
 class MetricFy(Base):
     """Fiscal-year snapshot (revenue YoY, accrual, gems inputs). Curated columns only."""
 

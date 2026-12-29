@@ -27,7 +27,7 @@ from store.repos import (
 def test_alembic_has_one_head() -> None:
     script = ScriptDirectory.from_config(Config("alembic.ini"))
     heads = script.get_heads()
-    assert heads == ["0027_stock_split"], heads
+    assert heads == ["0028_metric_quarter"], heads
 
 
 def test_schema_behind_error_maps_missing_table() -> None:

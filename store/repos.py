@@ -20,6 +20,7 @@ from store.canonical import (
     StockSplit,
 )
 from store.canonical import MetricFy as FySnapshot
+from store.canonical import MetricQuarter as QuarterVersion
 from store.canonical import MetricTtm as TtmSnapshot
 from store.catalog import CatalogInstrument, FredSeriesItem
 from store.models import (
@@ -36,6 +37,7 @@ from store.models import (
     MacroObservation,
     MacroSeries,
     MetricFy,
+    MetricQuarter,
     MetricTtm,
     NewsItem,
     OddsSnapshot,
@@ -1213,6 +1215,64 @@ def prune_metric_ttm(
     if keep:
         stmt = stmt.where(MetricTtm.as_of.not_in(keep))
     return session.execute(stmt).rowcount or 0
+
+
+# Days between two consecutive quarter ends.
+QUARTER_GAP = (80, 120)
+QUARTER_LENGTH = 91
+
+
+def replace_metric_quarters(
+    session: Session, instrument_id: int, items: Sequence[QuarterVersion], *, source: str = "sec"
+) -> int:
+    """Rewrite one source's quarter versions for one name: the parser replays every filing."""
+    session.execute(
+        delete(MetricQuarter).where(
+            MetricQuarter.instrument_id == instrument_id, MetricQuarter.source == source
+        )
+    )
+    if items:
+        rows = [
+            {"instrument_id": instrument_id, "source": source, **item.model_dump(exclude={"cik"})}
+            for item in items
+        ]
+        session.execute(insert(MetricQuarter).values(rows))
+    return len(items)
+
+
+def quarters_known_on(session: Session, instrument_id: int, day: date) -> list[MetricQuarter]:
+    """Quarters as a reader knew them on `day`, oldest first and without overlaps."""
+    stmt = (
+        select(MetricQuarter)
+        .where(MetricQuarter.instrument_id == instrument_id, MetricQuarter.filed_at <= day)
+        .distinct(MetricQuarter.period_end)
+        .order_by(MetricQuarter.period_end, MetricQuarter.filed_at.desc())
+    )
+    return quarter_chain(list(session.scalars(stmt)))
+
+
+def quarter_chain(rows: Sequence[MetricQuarter]) -> list[MetricQuarter]:
+    """One quarter about every three months, walked back from the newest.
+
+    A filer that moves its fiscal year (FERG) refiles the past on the new calendar, so two
+    overlapping sets are stored; summing them would count the same months twice.
+    """
+    if not rows:
+        return []
+    left = sorted(rows, key=lambda row: row.period_end)
+    chain = [left.pop()]
+    while left:
+        gap = {row.period_end: (chain[-1].period_end - row.period_end).days for row in left}
+        near = [row for row in left if QUARTER_GAP[0] <= gap[row.period_end] <= QUARTER_GAP[1]]
+        older = [row for row in left if gap[row.period_end] > QUARTER_GAP[1]]
+        if near:
+            chain.append(min(near, key=lambda row: abs(gap[row.period_end] - QUARTER_LENGTH)))
+        elif older:
+            chain.append(older[-1])
+        else:
+            break
+        left = [row for row in left if row.period_end < chain[-1].period_end]
+    return chain[::-1]
 
 
 def upsert_metric_fy(session: Session, instrument_id: int, item: FySnapshot) -> None:
