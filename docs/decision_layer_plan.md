@@ -48,7 +48,7 @@ This file is **not** the product contract. If intent, sources, universes, pages,
 | 1.20 | P/E for every name + operator scenarios | **P/E done** (branch `feat/pretrade-read`); scenarios contracted | P/E is display only, on Ticker, Compare and the peer table. Scenarios next |
 | R1 | Score validation (research) | Contracted 2026-11-08 | Quintile forward returns + IC of the Ideas rank; decides whether the rank shows in the pre-trade read |
 | Ops | Manual update in one command + backup | **Done** (branch `feat/manual-update`) | `make update` / `make update-full`. Scheduler and server deferred 2026-12-29 |
-| 2 | Quarterly facts + small caps (D) + foreign list (E) | Contracted 2026-12-29, **next** | `metric_quarter` with `filed_at`. Replaces the Gems universe |
+| 2 | Quarterly facts + small caps (D) + foreign list (E) | Quarters **done** (branch `feat/metric-quarter`); D **next**, then E | `metric_quarter` with `filed_at`. Replaces the Gems universe |
 | 2.1 | Strategy engine + validation, Turnaround first | Contracted 2026-12-29 | Report first, screen later |
 | 2.2 | The other four strategies + outcome log | Contracted 2026-12-29 | One validation report each |
 | 2.3 | Ideas by strategy + Today | Contracted 2026-12-29 | Prototype approved before code |
@@ -227,7 +227,12 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 
 ### Phase 2 — quarterly facts and universes D and E
 
-1. `metric_quarter`: discrete revenue, gross profit when tagged, EBIT, CFO, capex, `filed_at`. The parser reads `filed` today only to pick the latest restatement; validation needs the value as first filed.
+1. `metric_quarter`: discrete revenue, gross profit when tagged, EBIT, CFO, capex, `filed_at`. The parser reads `filed` today only to pick the latest restatement; validation needs the value as first filed. **Done:** `ingest/sec/quarters.py` replays each company's filings in order.
+   - Q4 is the year minus nine months. When that 10-K also changes prior years (a unit was sold), Q4 stays empty until the nine months are filed again.
+   - A quarter that repeats the full year (ORCL, AZZ) or negative revenue is ignored.
+   - Measured on 962 names, 25,775 quarters: four quarters add up to the stored TTM within 1% in 96% (revenue, capex), 97% (EBIT) and 98% (CFO) of windows. The TTM mixes old and restated periods, so a gap is not always an error here.
+   - Known leftovers: a few quarters still read wrong because of the filer's tags (PLXS, CRS, LHX seen). A strategy must cross-check a jump against the TTM.
+   - `filed_at` is the 10-Q / 10-K date, some days after the earnings release (ORCL 12 days): validation is never early, at times late.
 2. Universe `small_cap` per Northstar §7, screened from the bulk file, then Yahoo bars for survivors. Measure run time and 429s before adding it to `make update-full`.
 3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST.
 

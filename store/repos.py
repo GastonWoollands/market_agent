@@ -20,6 +20,7 @@ from store.canonical import (
     StockSplit,
 )
 from store.canonical import MetricFy as FySnapshot
+from store.canonical import MetricQuarter as QuarterVersion
 from store.canonical import MetricTtm as TtmSnapshot
 from store.catalog import CatalogInstrument, FredSeriesItem
 from store.models import (
@@ -36,6 +37,7 @@ from store.models import (
     MacroObservation,
     MacroSeries,
     MetricFy,
+    MetricQuarter,
     MetricTtm,
     NewsItem,
     OddsSnapshot,
@@ -1213,6 +1215,35 @@ def prune_metric_ttm(
     if keep:
         stmt = stmt.where(MetricTtm.as_of.not_in(keep))
     return session.execute(stmt).rowcount or 0
+
+
+def replace_metric_quarters(
+    session: Session, instrument_id: int, items: Sequence[QuarterVersion], *, source: str = "sec"
+) -> int:
+    """Rewrite one source's quarter versions for one name: the parser replays every filing."""
+    session.execute(
+        delete(MetricQuarter).where(
+            MetricQuarter.instrument_id == instrument_id, MetricQuarter.source == source
+        )
+    )
+    if items:
+        rows = [
+            {"instrument_id": instrument_id, "source": source, **item.model_dump(exclude={"cik"})}
+            for item in items
+        ]
+        session.execute(insert(MetricQuarter).values(rows))
+    return len(items)
+
+
+def quarters_known_on(session: Session, instrument_id: int, day: date) -> list[MetricQuarter]:
+    """Each quarter as a reader knew it on `day`, oldest first."""
+    stmt = (
+        select(MetricQuarter)
+        .where(MetricQuarter.instrument_id == instrument_id, MetricQuarter.filed_at <= day)
+        .distinct(MetricQuarter.period_end)
+        .order_by(MetricQuarter.period_end, MetricQuarter.filed_at.desc())
+    )
+    return list(session.scalars(stmt))
 
 
 def upsert_metric_fy(session: Session, instrument_id: int, item: FySnapshot) -> None:

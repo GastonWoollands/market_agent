@@ -19,6 +19,7 @@ from ingest.sec.parse import (
     usable_ttm,
     yahoo_symbol,
 )
+from ingest.sec.quarters import QuarterHistory
 from ingest.yahoo.client import YahooClient
 from jobs.foreign_filers import ForeignFilerReport, ForeignFilerSync
 from jobs.runtime import record_job
@@ -34,6 +35,7 @@ from store.repos import (
     latest_ttm_as_of,
     prune_metric_ttm,
     replace_membership,
+    replace_metric_quarters,
     universe_size,
     upsert_instrument,
     upsert_metric_fy,
@@ -412,13 +414,14 @@ def _write_members(
 
 
 def _write_facts(session, instrument_id: int, payload: dict, metric) -> int:
-    """Replace one name's TTM history and upsert its FY rows. Returns FY rows written."""
+    """Replace one name's TTM history and quarters, upsert its FY rows. Returns FY rows."""
     snapshots = ttm_history_from_facts(payload, require_quarters=True)
     if metric is not None and metric.as_of not in {snap.as_of for snap in snapshots}:
         snapshots = [*snapshots, metric]
     for snap in snapshots:
         upsert_metric_ttm(session, instrument_id, snap)
     prune_metric_ttm(session, instrument_id, {snap.as_of for snap in snapshots})
+    replace_metric_quarters(session, instrument_id, QuarterHistory(payload).versions())
     written = 0
     for fy_snap in fy_history_from_facts(payload):
         upsert_metric_fy(session, instrument_id, fy_snap)
