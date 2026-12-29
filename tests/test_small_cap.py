@@ -5,9 +5,11 @@ from decimal import Decimal
 import pytest
 
 from analytics.small_cap import Filer, SmallCapScreen
-from ingest.sec.parse import deposits_held
-from ingest.yahoo.errors import YahooError, YahooHttpError
-from jobs.build_small_caps import Candidate, SmallCapBuild
+from ingest.sec.errors import SecParseError
+from ingest.sec.parse import deposits_held, files_domestic_forms
+from ingest.yahoo.errors import YahooError, YahooHttpError, YahooParseError
+from jobs.build_small_caps import Candidate, SmallCapBuild, Stored, check_size
+from jobs.watchlist_add import needs_bars
 from store.canonical import DailyBar, MetricQuarter, MetricTtm, SecTicker, StockSplit
 from store.catalog import SmallCapConfig, load_universes
 
@@ -69,6 +71,34 @@ def test_filing_rules(filer: Filer, rule: str) -> None:
     assert SCREEN.filing_gap(filer) == rule
 
 
+def _with_ends(*ends: date) -> Filer:
+    filer = _filer()
+    rows = [filer.quarters[-1].model_copy(update={"period_end": end}) for end in ends]
+    return Filer(filer.latest, tuple(rows))
+
+
+def test_one_missing_quarter_does_not_hide_a_company() -> None:
+    """PGEN: the fourth quarter is unknown, the third compares with the one a year before."""
+    gap = _with_ends(date(2025, 3, 31), date(2025, 6, 30), ENDS[0], *ENDS[2:])
+    assert SCREEN.filing_gap(gap) is None
+
+
+def test_overlapping_calendars_are_not_five_quarters() -> None:
+    """CHRN moved its year end: no comparable quarter a year earlier."""
+    ends = (date(2025, 6, 30), date(2025, 7, 31), *ENDS[:3], ENDS[-1])
+    without_year_ago = tuple(end for end in ends if end != ENDS[0])
+    assert SCREEN.filing_gap(_with_ends(*without_year_ago)) == "no_quarters"
+
+
+def test_foreign_filer_enters_by_hand_only() -> None:
+    assert SCREEN.filing_gap(replace(_filer(), domestic=False)) == "foreign_filer"
+    row = {"start": "2026-07-01", "end": "2026-09-30", "val": 1, "filed": "2026-11-01"}
+    for form, domestic in (("10-Q", True), ("10-K/A", True), ("6-K", False), ("20-F", False)):
+        units = {"units": {"USD": [{**row, "form": form}]}}
+        payload = {"facts": {"us-gaap": {"Revenues": units}}}
+        assert files_domestic_forms(payload, ENDS[-1]) is domestic
+
+
 def test_bank_is_out_and_customer_deposits_are_not_a_bank() -> None:
     filer = _filer()
     bank = replace(filer, deposits=Decimal(5_000_000_000))
@@ -85,6 +115,9 @@ def test_deposits_are_read_on_the_date_of_the_last_quarter() -> None:
     assert deposits_held(payload, ENDS[-1]) == 7
     assert deposits_held(payload, date(2027, 3, 31)) is None
     assert deposits_held({}, ENDS[-1]) is None
+    parts = ("InterestBearingDepositLiabilities", "NoninterestBearingDepositLiabilities")
+    split = {"facts": {"us-gaap": {name: {"units": {"USD": rows}} for name in parts}}}
+    assert deposits_held(split, ENDS[-1]) == 14
 
 
 def test_old_filing_is_out() -> None:
@@ -120,45 +153,96 @@ def test_reverse_split_after_the_filing_does_not_inflate_the_size() -> None:
 
 
 class _Yahoo:
-    def __init__(self, error: Exception) -> None:
-        self._error = error
+    """Answers per symbol: bars, or the error to raise. `default` serves the rest."""
+
+    def __init__(self, default: object, **answers: object) -> None:
+        self._default = default
+        self._answers = answers
 
     def fetch_history(self, symbol: str, *, range_: str):
-        raise self._error
+        answer = self._answers.get(symbol, self._default)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer, []
+
+
+def _listing(ticker: str, cik: str = "1") -> SecTicker:
+    return SecTicker(cik=cik, ticker=ticker, name="x", exchange="NYSE")
 
 
 def _candidates(count: int) -> list[Candidate]:
-    return [
-        Candidate(SecTicker(cik=str(n), ticker=f"T{n}", name="x", exchange="NYSE"), _filer())
-        for n in range(count)
-    ]
+    return [Candidate(_listing(f"T{n}", str(n)), _filer()) for n in range(count)]
+
+
+def _build(yahoo: _Yahoo | None = None, archive: object = None) -> SmallCapBuild:
+    return SmallCapBuild(archive, yahoo, SCREEN, Stored({"0": 7}))
 
 
 def test_rate_limit_stops_the_run() -> None:
-    run = SmallCapBuild(None, _Yahoo(YahooHttpError("slow down", status_code=429)), SCREEN)
+    run = _build(_Yahoo(YahooHttpError("slow down", status_code=429)))
     with pytest.raises(RuntimeError, match="rate limited"):
-        run.members(_candidates(1), {})
+        run.members(_candidates(1))
 
 
 def test_many_unanswered_prices_leave_membership_alone() -> None:
-    run = SmallCapBuild(None, _Yahoo(YahooError("no data")), SCREEN)
     with pytest.raises(RuntimeError, match="price requests failed"):
-        run.members(_candidates(3), {"T0": 7})
+        _build(_Yahoo(YahooError("down"))).members(_candidates(3))
 
 
 def test_member_without_an_answer_stays() -> None:
-    class Mostly:
-        calls = 0
-
-        def fetch_history(self, symbol: str, *, range_: str):
-            self.calls += 1
-            if self.calls == 1:
-                raise YahooError("no data")
-            return _bars(price="1"), []
-
-    run = SmallCapBuild(None, Mostly(), SCREEN)
-    assert run.members(_candidates(30), {"T0": 7}) == [7]
+    run = _build(_Yahoo(_bars(price="1"), T0=YahooError("timeout")))
+    assert run.members(_candidates(30)) == [7]
     assert run.report.out["market_cap"] == 29
+
+
+def test_member_without_prices_leaves() -> None:
+    """Yahoo answered that the symbol has no prices: it was acquired or delisted."""
+    run = _build(_Yahoo(YahooParseError("no prices")))
+    assert run.members(_candidates(3)) == []
+    assert run.report.out["not_trading"] == 3
+
+
+def test_member_with_unreadable_filings_stays_but_a_broken_file_stops_the_run() -> None:
+    class Archive:
+        def __init__(self, broken: set[str]) -> None:
+            self._broken = broken
+
+        def load(self, cik: str) -> None:
+            if cik in self._broken:
+                raise SecParseError("damaged zip member")
+
+    classes = [[item.listing] for item in _candidates(30)]
+    run = _build(archive=Archive({"0"}))
+    assert run.candidates(classes) == []
+    assert run.kept == [7]
+    with pytest.raises(RuntimeError, match="filings could not be read"):
+        _build(archive=Archive({str(n) for n in range(30)})).candidates(classes)
+
+
+def test_liquid_class_stands_in_for_the_thin_one_but_a_warrant_does_not() -> None:
+    warrant, other = _listing("AW"), _listing("AK")
+    item = Candidate(_listing("A"), _filer(), (warrant, other))
+    thin, busy = _bars(volume=10_000), _bars(price="10.4")
+    chosen, gap = _build(_Yahoo(thin, AW=_bars(price="1"), AK=busy))._priced(item)
+    assert (chosen.listing.ticker, gap) == ("AK", None)
+    chosen, gap = _build(_Yahoo(thin, AW=_bars(price="1")))._priced(item)
+    assert (chosen.listing.ticker, gap) == ("A", "traded_value")
+
+
+def test_a_much_smaller_list_needs_the_operator() -> None:
+    check_size(500, 600, allow_shrink=False)
+    check_size(300, 600, allow_shrink=True)
+    check_size(5, 0, allow_shrink=False)
+    with pytest.raises(RuntimeError, match="membership left"):
+        check_size(300, 600, allow_shrink=False)
+    with pytest.raises(RuntimeError, match="membership left"):
+        check_size(0, 600, allow_shrink=True)
+
+
+def test_watchlist_downloads_again_when_the_stored_prices_are_old() -> None:
+    assert needs_bars(None, TODAY)
+    assert needs_bars(date(2026, 11, 30), TODAY)
+    assert not needs_bars(date(2026, 12, 25), TODAY)
 
 
 def test_yaml_matches_the_contract() -> None:

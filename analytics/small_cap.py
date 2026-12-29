@@ -17,11 +17,15 @@ from analytics.splits import ShareBasis
 from ingest.sec.parse import fresh_ttm
 from store.canonical import DailyBar, MetricQuarter, MetricTtm, StockSplit
 from store.catalog import SmallCapConfig
+from store.repos import quarter_chain
 
 # About three months: one busy week does not make a name liquid.
 TRADED_SESSIONS = 63
 # A name without a close this recent has stopped trading.
 MAX_BAR_AGE = timedelta(days=10)
+# The same quarter a year earlier; a moved year end shifts it a few weeks (AEHR 392 days).
+YEAR_AGO_DAYS = (340, 395)
+RECENT_QUARTERS = timedelta(days=2 * 365 + 15)
 # Longest wait for a filer on time: third quarter to 10-K is about 165 days.
 MAX_FILING_AGE_DAYS = 200
 
@@ -33,6 +37,7 @@ class Filer:
     latest: MetricTtm | None
     quarters: tuple[MetricQuarter, ...] = ()
     deposits: Decimal | None = None
+    domestic: bool = True  # 10-Q / 10-K, not 20-F / 6-K
 
 
 class SmallCapScreen:
@@ -59,11 +64,27 @@ class SmallCapScreen:
         if gap is not None or filer.latest is None:
             return gap
         metric = filer.latest
+        if not filer.domestic:
+            return "foreign_filer"  # curated by hand: an ADR ratio changes the market cap
         if filer.deposits is not None and filer.deposits > metric.revenue:
             return "bank"  # its revenue tags leave out the interest it earns (EBC, SOFI)
-        oldest = metric.as_of - timedelta(days=91 * self._config.min_quarters)
-        recent = {item.period_end for item in filer.quarters if item.period_end > oldest}
-        return None if len(recent) >= self._config.min_quarters else "no_quarters"
+        return None if self._comparable(filer.quarters, metric.as_of) else "no_quarters"
+
+    def _comparable(self, quarters: Sequence[MetricQuarter], as_of: date) -> bool:
+        """The latest quarter and the one a year before it, on one fiscal calendar.
+
+        One missing quarter in between is left to the strategy: dropping the name would hide
+        a company whose sales just took off (PGEN).
+        """
+        latest = {item.period_end: item for item in quarters}  # the last version wins
+        ends = [item.period_end for item in quarter_chain(list(latest.values()))]
+        recent = [end for end in ends if end > as_of - RECENT_QUARTERS]
+        low, high = YEAR_AGO_DAYS
+        return (
+            len(recent) >= self._config.min_quarters
+            and recent[-1] == as_of
+            and any(low <= (as_of - end).days <= high for end in recent)
+        )
 
     def price_gap(
         self,

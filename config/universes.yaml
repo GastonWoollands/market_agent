@@ -109,7 +109,7 @@ small_cap:
   max_market_cap_usd: 5000000000
   # Median close x volume of the last 63 sessions.
   min_traded_value_usd: 1000000
-  # Five quarters allow one year-on-year comparison.
+  # In the last two years, the newest and the one a year before it among them.
   min_quarters: 5
 
 # Old gem flag on `valuation` names (`compute_quant`). It leaves with the strategy tabs (2.3).

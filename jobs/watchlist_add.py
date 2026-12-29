@@ -1,13 +1,15 @@
-"""Add a watchlist ticker. Yahoo only when the name is missing or has no bars/quote."""
+"""Add a watchlist ticker. Yahoo only when the name is missing or has no recent bars / quote."""
 
 from __future__ import annotations
+
+from datetime import date, timedelta
 
 from store.catalog import CatalogInstrument
 from store.engine import session_scope
 from store.repos import (
-    bar_count_for_ticker,
     ensure_membership,
     instrument_by_ticker,
+    last_bar_dates,
     upsert_daily_bars,
     upsert_instrument,
     upsert_intraday_bars,
@@ -18,6 +20,12 @@ from store.repos import (
 from store.tickers import TickerError, normalize_us_ticker
 
 INTRADAY_RANGE = "5d"
+# A long weekend. Small caps and names that left a universe keep bars nothing refreshes.
+FRESH_BARS = timedelta(days=4)
+
+
+def needs_bars(last_bar: date | None, today: date) -> bool:
+    return last_bar is None or today - last_bar > FRESH_BARS
 
 
 def add_watchlist_ticker(raw: str) -> str:
@@ -26,14 +34,15 @@ def add_watchlist_ticker(raw: str) -> str:
         existing = instrument_by_ticker(session, ticker)
         instrument_id = existing.id if existing is not None else None
         yahoo_symbol = existing.yahoo_symbol if existing is not None else ticker
-        has_bars = bar_count_for_ticker(session, ticker) > 0
+        ids = [existing.id] if existing is not None else []
+        last_bar = max(last_bar_dates(session, ids).values(), default=None)
         has_quote = False
         if existing is not None:
             from store.models import QuoteLatest
 
             has_quote = session.get(QuoteLatest, existing.id) is not None
 
-    need_chart = instrument_id is None or not has_bars
+    need_chart = instrument_id is None or needs_bars(last_bar, date.today())
     need_quote = not has_quote
     if need_chart or need_quote:
         _hydrate(ticker, yahoo_symbol, need_chart=need_chart, need_quote=need_quote)
