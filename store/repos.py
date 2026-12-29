@@ -1166,6 +1166,18 @@ def latest_ttm_as_of(session: Session, instrument_id: int, *, source: str) -> da
     ).scalar_one_or_none()
 
 
+def facts_asked_directly_since(session: Session, since: datetime) -> frozenset[str]:
+    """Tickers whose SEC facts came from per-company answers since then, failed runs included."""
+    rows = session.scalars(
+        select(JobRun.extra["direct"]).where(
+            JobRun.job_name == "ingest_sec",
+            JobRun.finished_at >= since,
+            JobRun.extra.has_key("direct"),
+        )
+    )
+    return frozenset(ticker for names in rows for ticker in names)
+
+
 def set_instrument_cik(session: Session, instrument_id: int, cik: str) -> None:
     """Fill a missing CIK (watchlist / curated names added without one). Never overwrites."""
     session.execute(
