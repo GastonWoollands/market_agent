@@ -990,14 +990,18 @@ def upsert_events(session: Session, events: Sequence[CalendarEvent]) -> int:
 
 def delete_dropped_events(
     session: Session, *, source: str, keep: Iterable[str], since: date
-) -> int:
+) -> list[str]:
     """Remove events from `since` on that their source no longer lists (moved or cancelled)."""
-    stmt = delete(EventItem).where(
-        EventItem.source == source,
-        EventItem.date >= since,
-        EventItem.slug.not_in(list(keep)),
+    stmt = (
+        delete(EventItem)
+        .where(
+            EventItem.source == source,
+            EventItem.date >= since,
+            EventItem.slug.not_in(list(keep)),
+        )
+        .returning(EventItem.slug)
     )
-    return int(session.execute(stmt).rowcount)
+    return sorted(session.scalars(stmt))
 
 
 def upcoming_events(

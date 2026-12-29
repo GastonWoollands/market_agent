@@ -47,6 +47,11 @@ HORIZON_DAYS = 60
 NO_HORIZON = frozenset({"speech", "election", "other"})
 
 
+def missing_series(events: list[CalendarEvent]) -> list[str]:
+    """Recurring kinds with no event at all: a mistyped or deleted yaml section."""
+    return sorted(YAML_KINDS - NO_HORIZON - {item.kind for item in events})
+
+
 def short_horizons(events: list[CalendarEvent], today: date) -> list[str]:
     """Recurring series whose last listed date is within HORIZON_DAYS of `today`.
 
@@ -123,6 +128,10 @@ def ingest(*, skip_finnhub: bool = False) -> dict[str, int | list[str]]:
     yaml_events = events_from_yaml(load_catalysts())
     if not yaml_events:
         raise RuntimeError("catalysts.yaml is empty")
+    # Checked before any write: events that left the yaml are deleted below.
+    missing = missing_series(yaml_events)
+    if missing:
+        raise RuntimeError(f"catalysts.yaml has no dates for: {', '.join(missing)}")
     today = datetime.now(ET).date()
     horizon = short_horizons(yaml_events, today)
     if horizon:
@@ -138,7 +147,7 @@ def ingest(*, skip_finnhub: bool = False) -> dict[str, int | list[str]]:
             session, source="yaml", keep=[item.slug for item in yaml_events], since=today
         )
     if dropped:
-        log.info("removed %s upcoming events no longer in catalysts.yaml", dropped)
+        log.warning("removed upcoming events no longer in catalysts.yaml: %s", ", ".join(dropped))
 
     failures: list[str] = []
     earnings_rows = 0
