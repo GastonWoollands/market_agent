@@ -18,6 +18,9 @@ from typing import Any
 MIN_COMPARABLE_OBS = 750
 LOOKBACK_DAYS = 5 * 365 + 30
 YEAR_DAYS = 365
+# How long a quarter stands in for later ones with a figure missing: one annual report to the
+# next.
+MAX_CARRY = timedelta(days=400)
 # Longest wait for a session before the day a year ago. Further back is another period.
 PRIOR_SLACK = timedelta(days=10)
 
@@ -93,7 +96,7 @@ def multiple_path(
         if price <= 0:
             continue
         fund = pick_fundamental(ordered, day)
-        if fund is None or fund.shares <= 0 or fund.ebitda <= 0:
+        if fund is None or day - fund.as_of > MAX_CARRY or fund.shares <= 0 or fund.ebitda <= 0:
             continue
         ev = enterprise_value(price, fund.shares, fund.net_debt)
         multiple = ev_to_ebitda(ev, fund.ebitda)

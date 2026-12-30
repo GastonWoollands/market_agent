@@ -12,6 +12,7 @@ from analytics.valuation import LOOKBACK_DAYS, Fundamental, multiple_gaps, snaps
 from jobs.runtime import record_job
 from store.catalog import load_universes
 from store.engine import session_scope
+from store.models import MetricTtm
 from store.repos import (
     closes_for_instrument_ids,
     delete_valuation_daily,
@@ -38,11 +39,16 @@ def _dec(value: float | None, places: int = 6) -> Decimal | None:
     return Decimal(str(round(value, places)))
 
 
+def _is_loss(metric: MetricTtm) -> bool:
+    return metric.ebitda is not None and metric.ebitda <= 0
+
+
 def fundamentals(metrics: list, basis: ShareBasis) -> list[Fundamental]:
     """TTM rows for EV/EBITDA, shares put on the split basis of the stored closes.
 
-    A quarter that cannot carry a multiple (a loss, no net debt, no shares) stays as an empty
-    row: its days have no multiple, instead of one on the earnings of years before.
+    A loss stays as an empty row: its days have no multiple, instead of one on the last profit.
+    A quarter with a figure missing is left out: the last complete one stands in for it, up to
+    `MAX_CARRY` (AMD tagged D&A only in its 10-K for two years).
 
     The basis is placed on the full share series: dropping a negative-EBITDA quarter first
     would break the adjacent-pair match in ShareBasis.
@@ -52,7 +58,7 @@ def fundamentals(metrics: list, basis: ShareBasis) -> list[Fundamental]:
     factor_by_day = {metric.as_of: factor for metric, factor in zip(counted, factors, strict=True)}
     return [
         Fundamental(metric.as_of, ebitda=0.0, net_debt=0.0, shares=0.0)
-        if multiple_gaps(metric)
+        if _is_loss(metric)
         else Fundamental(
             as_of=metric.as_of,
             ebitda=float(metric.ebitda),
@@ -60,6 +66,7 @@ def fundamentals(metrics: list, basis: ShareBasis) -> list[Fundamental]:
             shares=float(metric.shares) * factor_by_day[metric.as_of],
         )
         for metric in metrics
+        if _is_loss(metric) or not multiple_gaps(metric)
     ]
 
 

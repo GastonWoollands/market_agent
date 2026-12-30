@@ -49,7 +49,7 @@ This file is **not** the product contract. If intent, sources, universes, pages,
 | R1 | Score validation (research) | Contracted 2026-11-08 | Quintile forward returns + IC of the Ideas rank; decides whether the rank shows in the pre-trade read |
 | Ops | Manual update in one command + backup | **Done** (branch `feat/manual-update`) | `make update` / `make update-full`. Scheduler and server deferred 2026-12-29 |
 | 2 | Quarterly facts + small caps (D) + foreign list (E) | Quarters **done** (PR #48); D **done** (PR #49); E **done** (branch `feat/foreign-list`) | `metric_quarter` with `filed_at`. Replaces the Gems universe |
-| 2.1 | Strategy engine + validation, Turnaround first | Engine **done** (branch `feat/strategy-turnaround`); Turnaround v1 **not validated**: too few signals | Report first, screen later |
+| 2.1 | Strategy engine + validation, Turnaround first | Engine **done** (PR #51); Turnaround v1 **fails** on ten years: no clear gain over similar names | Report first, screen later |
 | 2.2 | The other four strategies + outcome log | Contracted 2026-12-29 | One validation report each |
 | 2.3 | Ideas by strategy + Today | Contracted 2026-12-29 | Prototype approved before code |
 | 3 | Book + pre-trade risk + what-if | Contracted 2026-11-08 | Holdings, risk contribution, VaR / ES, stress, sizing limit, "add X for $N". Needs a same-day `make update-full` |
@@ -264,7 +264,7 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 - Only the ten years that price jobs refresh are read (`jobs/price_history.py`, one window for all): older bars can be on an old split basis.
 - Foreign listings are not read: Yubico has five quarters, so "was falling" is unknown for it.
 
-**Result of Turnaround v1, development sample (2026-12-30): too few signals to judge.** Returns after 1% cost; holdout not read.
+**First reading, five years of prices (2026-12-30): too few signals to judge.** Returns after 1% cost; holdout not read.
 
 | | Signals | Mean | Median | Doubled | Fell by half on the way | p |
 |---|---|---|---|---|---|---|
@@ -276,8 +276,21 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 | — fallen, no turn | | +26% | +11% | 9% | 10% | |
 
 - The differences are within chance. The clearest one is fewer deep falls than names that only fell; it is an observation, not a test that was set beforehand.
-- The limit is the five years of stored prices, not the rule: a longer history is the next step before any change of threshold.
 - Weak point seen in today's list, for a version 2: a name can match when its turn is two or three quarters old (AMAT, +53%) and only its price fell. An impairment a year ago also makes the margin look better (UCTT a quarter earlier, OEC).
+
+**Result of Turnaround v1, ten years of prices (2026-12-30): fails.** Same rules, signals from 2018. It does not beat similar names by more than chance (p 0.11, the limit set beforehand is 0.05). It passes the other two tests: a higher mean than fallen names with no turn, and no more deep falls than similar names. Holdout not read.
+
+| | Signals | Mean | Median | Gained | Doubled | Fell by half on the way | p |
+|---|---|---|---|---|---|---|---|
+| 12 months | 82 | +74% | +24% | 60% | 28% | 16% | 0.11 |
+| — similar names | | +59% | +19% | 64% | 20% | 14% | |
+| — fallen, no turn | | +68% | +20% | 58% | 28% | 29% | |
+| 6 months | 104 | +21% | +2% | 53% | 10% | 6% | 0.38 |
+| — similar names | | +20% | +9% | 61% | 7% | 6% | |
+| — fallen, no turn | | +22% | +8% | 56% | 10% | 14% | |
+
+- The levels are too high to expect again: only names that still trade are stored, and the 2020 rebound is in the sample. Only the difference between rows is evidence.
+- The rule stays as it is. A changed rule is version 2, measured on its own.
 
 **Operator check:** the Turnaround report exists, good or bad; a fixture proves that a value filed after the test date is never used.
 

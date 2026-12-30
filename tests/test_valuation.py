@@ -98,13 +98,30 @@ def test_years_of_losses_have_no_multiple_instead_of_the_last_profit() -> None:
     assert point.comparable is False
 
 
+def test_a_missing_figure_uses_the_last_complete_quarter_for_a_while() -> None:
+    from types import SimpleNamespace
+
+    from analytics.splits import ShareBasis
+    from jobs.compute_valuation import fundamentals
+
+    def row(day: date, ebitda: float | None) -> SimpleNamespace:
+        return SimpleNamespace(as_of=day, shares=10.0, ebitda=ebitda, net_debt=0.0)
+
+    start, back = date(2022, 1, 1), date(2024, 3, 31)
+    closes = [(start + timedelta(days=i), 10.0) for i in range(1000)]
+    metrics = [row(start, 50.0), row(date(2022, 3, 31), None), row(back, 40.0)]
+    point = snapshot(closes, fundamentals(metrics, ShareBasis([])))
+    assert point is not None
+    assert point.sample_size == 401 + sum(day >= back for day, _ in closes)
+
+
 def test_growth_needs_a_multiple_a_year_ago_not_an_older_one() -> None:
     start = date(2022, 1, 1)
     closes = [(start + timedelta(days=i), 10.0) for i in range(1000)]
 
     def growth(loss_from: date) -> float | None:
         funds = [
-            Fundamental(start, ebitda=50.0, net_debt=0.0, shares=10.0),
+            Fundamental(date(2022, 12, 31), ebitda=50.0, net_debt=0.0, shares=10.0),
             Fundamental(loss_from, ebitda=0.0, net_debt=0.0, shares=0.0),
             Fundamental(date(2024, 3, 31), ebitda=40.0, net_debt=0.0, shares=10.0),
         ]
