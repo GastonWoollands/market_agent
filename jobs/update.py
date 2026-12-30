@@ -82,6 +82,7 @@ STEPS: tuple[Step, ...] = (
         ("jobs.ingest_yahoo", "--universe", "valuation"),
         full_only=True,
     ),
+    Step("foreign", "Foreign listings", ("jobs.ingest_foreign",), full_only=True),
     Step(
         "prune",
         "Universe cleanup",

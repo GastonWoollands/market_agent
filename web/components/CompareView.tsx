@@ -133,7 +133,14 @@ export function CompareView({ tape, query }: { tape: CompareTape | null; query: 
           ) : null}
           <CompareTable rows={tape.rows} />
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="1y performance" note="rebased to 100, adjusted closes">
+            <Panel
+              title="1y performance"
+              note={`rebased to 100, adjusted closes${
+                tape.rows.some((row) => row.identity.currency)
+                  ? " · each name in its own currency, exchange rate not included"
+                  : ""
+              }`}
+            >
               <div className="h-[320px]">
                 <RelativeOverlay series={tape.overlay} benchmark={tape.benchmark} />
               </div>
@@ -165,7 +172,9 @@ function CompareTable({ rows }: { rows: CompareRow[] }) {
             {rows.map((row) => (
               <th key={row.identity.ticker} className="px-3 py-2 text-right font-medium">
                 <TickerLink ticker={row.identity.ticker} />
-                <div className="text-[11px] font-normal text-mute">{row.identity.sector ?? DASH}</div>
+                <div className="text-[11px] font-normal text-mute">
+                  {row.identity.currency ? `prices in ${row.identity.currency}` : (row.identity.sector ?? DASH)}
+                </div>
               </th>
             ))}
           </tr>

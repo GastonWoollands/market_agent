@@ -303,6 +303,7 @@ class QuarterlyStatement(BaseModel):
     period_end: date
     currency: str
     revenue: Decimal | None = None
+    gross_profit: Decimal | None = None
     operating_income: Decimal | None = None
     depreciation: Decimal | None = None
     net_income: Decimal | None = None

@@ -649,6 +649,8 @@ class TickerIdentity(BaseModel):
     sector: str | None = None
     industry: str | None = None
     cik: str | None = None
+    # Set for a curated foreign listing: its price and statements are not in dollars.
+    currency: str | None = None
     universes: list[str] = Field(default_factory=list)
     tv_symbol: str
     sector_etf: str | None = None
@@ -741,6 +743,19 @@ class TickerDesk(BaseModel):
     rank: int | None = None
     ranked: int | None = None
     trap: bool | None = None
+
+
+class TickerQuarterRow(BaseModel):
+    """One discrete quarter, in the listing currency."""
+
+    period_end: date
+    revenue: float
+    revenue_growth_1y: float | None = None
+    gross_margin: float | None = None
+    ebit: float | None = None
+    ebit_margin: float | None = None
+    cfo: float | None = None
+    source: str
 
 
 class TickerTtmRow(BaseModel):
@@ -984,6 +999,8 @@ class TickerResponse(BaseModel):
     bank: TickerBank | None = None
     pe: list[EarningsMultipleRow] = Field(default_factory=list)
     summary: TickerSummary | None = None
+    # Curated foreign listings only (they have no TTM or fiscal-year rows).
+    quarters: list[TickerQuarterRow] = Field(default_factory=list)
     ttm: list[TickerTtmRow] = Field(default_factory=list)
     fy: list[TickerFyRow] = Field(default_factory=list)
     technicals: TickerTechnicals | None = None

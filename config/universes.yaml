@@ -112,6 +112,13 @@ small_cap:
   # In the last two years, the newest and the one a year before it among them.
   min_quarters: 5
 
+# Universe E. By hand only. `currency` is the one of the price and of the statements; a name
+# whose Yahoo data uses another one is skipped (London quotes in pence: GBp is not GBP).
+foreign:
+  description: Curated non-US listings in their own currency. Never ranked against US names.
+  listings:
+    - { ticker: YUBICO.ST, name: Yubico, exchange: Stockholm, currency: SEK }
+
 # Old gem flag on `valuation` names (`compute_quant`). It leaves with the strategy tabs (2.3).
 gems:
   description: Flag on valuation names. Superseded by small_cap and the strategies.

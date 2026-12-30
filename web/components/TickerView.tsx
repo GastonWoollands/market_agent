@@ -15,6 +15,7 @@ import type {
   EarningsMultipleRow,
   TickerBank,
   TickerDesk,
+  TickerQuarterRow,
   TickerRisk,
   TickerTape,
   TickerTechnicals,
@@ -67,6 +68,7 @@ export function TickerView({ tape, credit }: { tape: TickerTape; credit: CreditC
           {price ? (
             <p className="text-2xl font-semibold tabular-nums">
               {fmtPrice(price.close)}{" "}
+              {id.currency ? <span className="text-base text-mute">{id.currency} </span> : null}
               <span className={cn("text-base", signedClass(price.change_1d))}>
                 {fmtSignedPct(price.change_1d, 2)}
               </span>
@@ -106,24 +108,37 @@ export function TickerView({ tape, credit }: { tape: TickerTape; credit: CreditC
 
       <PreTradeRead summary={tape.summary} />
 
-      <Section title="Business numbers" note="solvency, dilution, TTM and fiscal-year history">
-        {tape.bank ? null : <SolvencyPanel desk={tape.desk} />}
-        <TtmTable tape={tape} />
-        <FyTable tape={tape} />
-      </Section>
+      {id.currency ? (
+        <QuartersTable rows={tape.quarters ?? []} currency={id.currency} />
+      ) : (
+        <>
+          <Section title="Business numbers" note="solvency, dilution, TTM and fiscal-year history">
+            {tape.bank ? null : <SolvencyPanel desk={tape.desk} />}
+            <TtmTable tape={tape} />
+            <FyTable tape={tape} />
+          </Section>
 
-      <Section title="Valuation and peers" note="multiples, P/E, sector table">
-        {tape.bank ? <BankPanel bank={tape.bank} /> : <DeskPanel desk={tape.desk} />}
-        <EarningsPanel rows={tape.pe} />
-        <PeersPanel peers={tape.peers} />
-      </Section>
+          <Section title="Valuation and peers" note="multiples, P/E, sector table">
+            {tape.bank ? <BankPanel bank={tape.bank} /> : <DeskPanel desk={tape.desk} />}
+            <EarningsPanel rows={tape.pe} />
+            <PeersPanel peers={tape.peers} />
+          </Section>
 
-      <Section title="Credit" note="equity-implied rating, rating curve">
-        <CreditImpliedPanel credit={tape.credit} />
-        <CreditCurvePanel curve={credit} highlight={tape.credit?.bucket ?? null} />
-      </Section>
+          <Section title="Credit" note="equity-implied rating, rating curve">
+            <CreditImpliedPanel credit={tape.credit} />
+            <CreditCurvePanel curve={credit} highlight={tape.credit?.bucket ?? null} />
+          </Section>
+        </>
+      )}
 
-      <Section title="Market" note="chart, technicals, risk, options, short interest, revisions">
+      <Section
+        title="Market"
+        note={
+          id.currency
+            ? "chart, technicals, risk"
+            : "chart, technicals, risk, options, short interest, revisions"
+        }
+      >
         {price ? (
           <section className="h-[420px] overflow-hidden rounded border border-line">
             <TradingViewChart symbol={id.tv_symbol} />
@@ -133,8 +148,12 @@ export function TickerView({ tape, credit }: { tape: TickerTape; credit: CreditC
           <TechnicalsPanel tech={tape.technicals} sectorEtf={id.sector_etf} />
           <RiskPanel risk={tape.risk} />
         </div>
-        <OptionsPanel options={tape.options} />
-        <StreetPanel street={tape.street ?? null} />
+        {id.currency ? null : (
+          <>
+            <OptionsPanel options={tape.options} />
+            <StreetPanel street={tape.street ?? null} />
+          </>
+        )}
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -384,6 +403,45 @@ function RiskPanel({ risk }: { risk: TickerRisk | null }) {
         <Stat label="Max DD 1y" value={fmtPct(risk.max_drawdown_1y, 0)} />
         <Stat label="From 1y high" value={fmtPct(risk.drawdown, 0)} />
       </Stats>
+    </Panel>
+  );
+}
+
+function QuartersTable({ rows, currency }: { rows: TickerQuarterRow[]; currency: string }) {
+  return (
+    <Panel title={`Quarters, ${currency}`} note="vendor data (Yahoo) · op. income leaves out other income, so it can differ from the company's EBIT">
+      {rows.length === 0 ? (
+        <p className="text-[13px] text-mute">No stored quarters.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead className="text-[11px] uppercase tracking-wide text-mute">
+              <tr className="border-b border-line">
+                {["Quarter", "Revenue", "1y", "Gross margin", "Op. income", "Op. margin", "CFO"].map(
+                  (label, index) => (
+                    <th key={label} className={cn("px-2 py-1.5 font-normal", index > 0 && "text-right")}>
+                      {label}
+                    </th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {[...rows].reverse().map((row) => (
+                <tr key={row.period_end} className="border-b border-line last:border-0">
+                  <td className="px-2 py-1.5 tabular-nums">{row.period_end}</td>
+                  <Num value={fmtUsd(row.revenue)} />
+                  <Num value={fmtSignedPct(row.revenue_growth_1y)} />
+                  <Num value={fmtPct(row.gross_margin)} />
+                  <Num value={fmtUsd(row.ebit)} />
+                  <Num value={fmtPct(row.ebit_margin)} />
+                  <Num value={fmtUsd(row.cfo)} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Panel>
   );
 }

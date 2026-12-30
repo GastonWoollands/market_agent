@@ -12,6 +12,9 @@ TV_INDEX = {
     "^VIX": "VIX",
 }
 
+# Yahoo market suffix → TradingView exchange, for the curated foreign listings.
+TV_EXCHANGE = {"ST": "OMXSTO"}
+
 
 class TickerError(ValueError):
     pass
@@ -30,4 +33,7 @@ def normalize_us_ticker(raw: str) -> str:
 
 def tv_symbol(ticker: str) -> str:
     key = ticker.strip().upper()
+    symbol, dot, market = key.rpartition(".")
+    if dot and market in TV_EXCHANGE:
+        return f"{TV_EXCHANGE[market]}:{symbol.replace('-', '_')}"
     return TV_INDEX.get(key, key.lstrip("^"))

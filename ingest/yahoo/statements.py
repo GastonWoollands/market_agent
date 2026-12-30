@@ -13,6 +13,7 @@ from decimal import Decimal
 from store.canonical import MetricTtm, QuarterlyStatement
 
 QUARTER_GAP_DAYS = (75, 105)
+HALF_YEAR_GAP_DAYS = (165, 200)
 QUARTERS_PER_TTM = 4
 
 
@@ -45,6 +46,34 @@ class StatementTtm:
         if not points:
             return cls((), "few_quarters")
         return cls(points)
+
+
+def discrete_quarters(items: Sequence[QuarterlyStatement]) -> list[QuarterlyStatement]:
+    """Periods that start one quarter after the previous one ended.
+
+    Yahoo lists half-years under the same quarterly statements, so the period before decides,
+    not the one after: the last half-year before a switch to quarters has a quarter next to it.
+    The oldest period has none before it and is taken when a quarter follows.
+    """
+    ordered = sorted(items, key=lambda item: item.period_end)
+    pairs = list(zip(ordered, ordered[1:], strict=False))
+    kept = [later for earlier, later in pairs if _a_quarter_apart(earlier, later)]
+    if kept and _a_quarter_apart(*pairs[0]):
+        kept.insert(0, ordered[0])
+    return kept
+
+
+def reports_half_years(items: Sequence[QuarterlyStatement]) -> bool:
+    """Three periods or more, all six months apart. Fewer can be an incomplete answer."""
+    ends = sorted(item.period_end for item in items)
+    gaps = [(later - earlier).days for earlier, later in zip(ends, ends[1:], strict=False)]
+    low, high = HALF_YEAR_GAP_DAYS
+    return len(gaps) >= 2 and all(low <= gap <= high for gap in gaps)
+
+
+def _a_quarter_apart(left: QuarterlyStatement, right: QuarterlyStatement) -> bool:
+    low, high = QUARTER_GAP_DAYS
+    return low <= abs((left.period_end - right.period_end).days) <= high
 
 
 def _ttm(window: Sequence[QuarterlyStatement], cik: str, adr_ratio: Decimal) -> MetricTtm | None:
@@ -86,10 +115,8 @@ def _ttm(window: Sequence[QuarterlyStatement], cik: str, adr_ratio: Decimal) -> 
 
 
 def _consecutive(window: Sequence[QuarterlyStatement]) -> bool:
-    low, high = QUARTER_GAP_DAYS
     return all(
-        low <= (later.period_end - earlier.period_end).days <= high
-        for earlier, later in zip(window, window[1:], strict=False)
+        _a_quarter_apart(earlier, later) for earlier, later in zip(window, window[1:], strict=False)
     )
 
 

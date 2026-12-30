@@ -16,6 +16,7 @@ from store.canonical import (
     NewsHeadline,
     OddsPoint,
     PolicyDoc,
+    QuarterlyStatement,
     QuoteSnapshot,
     StockSplit,
 )
@@ -73,6 +74,7 @@ def upsert_instrument(session: Session, item: CatalogInstrument) -> Instrument:
         sector=item.sector,
         industry=item.industry,
         cik=item.cik,
+        currency=item.currency,
         is_active=True,
     )
     stmt = stmt.on_conflict_do_update(
@@ -87,6 +89,7 @@ def upsert_instrument(session: Session, item: CatalogInstrument) -> Instrument:
             "industry": func.coalesce(stmt.excluded.industry, Instrument.industry),
             # Catalog and watchlist rows carry no CIK; never erase the one SEC stored.
             "cik": func.coalesce(stmt.excluded.cik, Instrument.cik),
+            "currency": func.coalesce(stmt.excluded.currency, Instrument.currency),
             "is_active": True,
             "updated_at": func.now(),
         },
@@ -1238,6 +1241,57 @@ def replace_metric_quarters(
         ]
         session.execute(insert(MetricQuarter).values(rows))
     return len(items)
+
+
+VENDOR_QUARTER_FIELDS = ("revenue", "gross_profit", "ebit", "cfo", "capex")
+
+
+def add_vendor_quarters(
+    session: Session, instrument_id: int, items: Sequence[QuarterlyStatement], *, seen_on: date
+) -> int:
+    """Add Yahoo quarters that are new or changed. Never deletes: Yahoo only serves about five.
+
+    A line Yahoo stops sending keeps its last value.
+    """
+    known = {
+        row.period_end: row
+        for row in session.scalars(
+            select(MetricQuarter)
+            .where(MetricQuarter.instrument_id == instrument_id, MetricQuarter.source == "yahoo")
+            .order_by(MetricQuarter.filed_at)
+        )
+    }
+    written = 0
+    for item in items:
+        sent = {
+            "revenue": item.revenue,
+            "gross_profit": item.gross_profit,
+            "ebit": item.operating_income,
+            "cfo": item.cfo,
+            "capex": item.capex,
+        }
+        before = known.get(item.period_end)
+        stored = {name: getattr(before, name, None) for name in VENDOR_QUARTER_FIELDS}
+        values = {
+            name: stored[name] if value is None else value.quantize(Decimal("0.01"))
+            for name, value in sent.items()
+        }
+        if values["revenue"] is None or values == stored:
+            continue
+        stmt = insert(MetricQuarter).values(
+            instrument_id=instrument_id,
+            period_end=item.period_end,
+            filed_at=seen_on,
+            source="yahoo",
+            **values,
+        )
+        session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["instrument_id", "period_end", "filed_at"], set_=values
+            )
+        )
+        written += 1
+    return written
 
 
 def quarters_known_on(session: Session, instrument_id: int, day: date) -> list[MetricQuarter]:

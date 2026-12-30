@@ -131,6 +131,8 @@ Calendar still writes FOMC/CPI dates if Finnhub is unset; earnings just stay emp
 
 **Small caps (universe D).** `make small-caps` (`python -m jobs.build_small_caps`) is a separate monthly run of about 20 minutes. It reads the local bulk file (and downloads a newer one when SEC has it), applies `small_cap` in `config/universes.yaml`, asks Yahoo for the survivors and replaces membership only at the end. A name leaves on a rule, never because a vendor gave no answer. Membership stays as it was after a 429, more than 5% failed requests or unreadable filings, or when more than a fifth of the names would go (`--allow-shrink` accepts that). `--dry-run` applies the filing rules only; `--limit N` prices the first N and keeps membership. `job_run.extra.out` counts the names each rule left out. Run it after `ingest_sec --rebuild`, so a name that crossed $1B is not in both universes.
 
+**Foreign listings (universe E).** `make foreign` (`python -m jobs.ingest_foreign`, also a step of `make update-full`) reads `foreign.listings` in `config/universes.yaml` and asks Yahoo for five years of bars and the last quarters of each name: about five requests per name. To add one, write its Yahoo symbol with the market suffix, name, exchange and currency, then run the job. `meta.skipped` says why a name was left out: price or statements in another currency, or half-year reports. Quarters are added and never deleted. A name that leaves the yaml leaves the universe; its history stays. A new Yahoo suffix also needs its TradingView exchange in `store/tickers.py` `TV_EXCHANGE`, or the chart stays empty.
+
 After a schema upgrade that adds `metric_fy`, backfill without rebuilding membership:
 
 ```bash
@@ -435,6 +437,7 @@ Both write to `outlook_report` table. UI displays latest for the date.
 | `jobs.generate_outlook` | `outlook_report` | `--template`, `--as-of`, `--provider`, `--model` |
 | `jobs.ingest_sec` | `metric_ttm` (`source` sec, or yahoo for curated foreign filers), `metric_quarter` (SEC only, every filed version), `metric_fy`; valuation membership only with `--rebuild`, plus the curated foreign filers on every run | `--rebuild`, `--refresh-zip`, `--zip PATH`, `--per-cik`, `--tickers`, `--limit`, `--fy-only` |
 | `jobs.build_small_caps` | `small_cap` membership; `metric_ttm`, `metric_quarter`, `metric_fy`, `bar_daily`, `stock_split` of its members | `--dry-run`, `--limit`, `--zip`, `--allow-shrink` |
+| `jobs.ingest_foreign` | `foreign` membership; `instrument.currency`, `bar_daily`, `stock_split`, `metric_quarter` (`source` yahoo) of its members | — |
 | `jobs.prune_valuation` | removes stale `universe_member` (valuation) rows and their `valuation_daily` | `--dry-run` |
 | `jobs.compute_valuation` | `valuation_daily` | — |
 | `jobs.compute_quant` | `quant_score` (gem flag / ratios) | — |

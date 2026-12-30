@@ -43,6 +43,7 @@ from api.schemas import (
     TickerIdentity,
     TickerNews,
     TickerPrice,
+    TickerQuarterRow,
     TickerResponse,
     TickerRisk,
     TickerTechnicals,
@@ -60,6 +61,7 @@ from store.repos import (
     metric_ttm_history,
     news_for_name,
     opportunity_score_map,
+    quarters_known_on,
     splits_for_instrument_ids,
     universes_for_instrument,
     upcoming_events_for_ticker,
@@ -69,6 +71,7 @@ from store.tickers import tv_symbol
 BENCHMARK = "SPY"
 STALE_AFTER_DAYS = 5
 YEAR_AGO = (300, 430)
+QUARTER_YEAR_AGO = (340, 395)
 MAX_COMPARE = 6
 NO_BARS_HINT = "No stored daily bars. Add the ticker to the Watchlist to hydrate it."
 UNTRACKED_HINT = "Outside every universe: daily bars are not refreshed. Add it to the Watchlist."
@@ -87,6 +90,8 @@ class NameInputs:
     closes: Series = field(default_factory=list)
     adj_closes: Series = field(default_factory=list)
     ttm: list[Any] = field(default_factory=list)
+    # Discrete quarters, loaded for foreign listings only.
+    quarters: list[Any] = field(default_factory=list)
     fy: list[Any] = field(default_factory=list)
     # Yahoo split events (date, ratio): TTM share counts are put on the close basis.
     splits: list[tuple[date, Any]] = field(default_factory=list)
@@ -98,6 +103,10 @@ class NameInputs:
     news: list[Any] = field(default_factory=list)
     revisions: list[Any] = field(default_factory=list)
 
+    @property
+    def currency(self) -> str | None:
+        return getattr(self.instrument, "currency", None)
+
 
 @dataclass
 class Benchmarks:
@@ -105,6 +114,11 @@ class Benchmarks:
 
     adj: dict[str, Series] = field(default_factory=dict)
     sector_etf: dict[str, str] = field(default_factory=dict)
+
+    def for_name(self, item: NameInputs) -> Benchmarks:
+        """None for a foreign listing: its return in its own currency minus SPY's in dollars
+        would mix the company with the exchange rate."""
+        return self if item.currency is None else Benchmarks()
 
 
 def build_ticker(item: NameInputs, bench: Benchmarks, *, today: date) -> TickerResponse:
@@ -116,6 +130,7 @@ def build_ticker(item: NameInputs, bench: Benchmarks, *, today: date) -> TickerR
         desk=None if item.bank else _desk(item, price),
         bank=_bank(item, price) if item.bank else None,
         pe=earnings_multiples(item, price),
+        quarters=quarter_rows(item.quarters),
         ttm=[_ttm_row(row) for row in item.ttm],
         fy=[_fy_row(row) for row in item.fy],
         technicals=_technicals(item, bench),
@@ -204,6 +219,7 @@ def _identity(item: NameInputs, bench: Benchmarks) -> TickerIdentity:
         sector=sector,
         industry=getattr(inst, "industry", None),
         cik=getattr(inst, "cik", None),
+        currency=item.currency,
         universes=item.universes,
         tv_symbol=tv_symbol(inst.ticker),
         sector_etf=bench.sector_etf.get(sector) if sector else None,
@@ -342,6 +358,7 @@ def _technicals(item: NameInputs, bench: Benchmarks) -> TickerTechnicals | None:
     snap = technicals(item.closes, item.adj_closes)
     if snap is None:
         return None
+    bench = bench.for_name(item)
     etf = bench.sector_etf.get(getattr(item.instrument, "sector", None) or "")
     own_spy, spy = aligned_returns(item.adj_closes, bench.adj.get(BENCHMARK, []))
     own_etf, sector = aligned_returns(item.adj_closes, bench.adj.get(etf, []))
@@ -388,6 +405,7 @@ def _risk(item: NameInputs, bench: Benchmarks) -> TickerRisk | None:
             max_drawdown_1y=_num(stored.max_drawdown_1y),
             drawdown=_num(stored.drawdown),
         )
+    bench = bench.for_name(item)
     snap = risk_snapshot(
         item.adj_closes, spy=bench.adj.get(BENCHMARK, []), qqq=bench.adj.get("QQQ", [])
     )
@@ -414,9 +432,12 @@ def _corr(items: Sequence[NameInputs]) -> DynamicsCorr | None:
         return None
     window = [item.adj_closes[-253:] for item in names]
     matrix: list[list[float | None]] = []
-    for left in window:
+    for item, left in zip(names, window, strict=True):
         row: list[float | None] = []
-        for right in window:
+        for other, right in zip(names, window, strict=True):
+            if item.currency != other.currency:
+                row.append(None)  # it would measure the exchange rate too
+                continue
             _dates, a, b = align_pair(left, right)
             ra, rb = paired_returns(a, b)
             row.append(pearson(ra, rb))
@@ -458,6 +479,29 @@ def _growth(now: float | None, before: float | None) -> float | None:
     if now is None or before is None or before <= 0:
         return None
     return now / before - 1.0
+
+
+def quarter_rows(rows: Sequence[Any]) -> list[TickerQuarterRow]:
+    """Oldest first. Growth is against the same quarter a year before, never the previous one."""
+    lo, hi = QUARTER_YEAR_AGO
+    out = []
+    for row in rows:
+        prior = next((p for p in rows if lo <= (row.period_end - p.period_end).days <= hi), None)
+        revenue = float(row.revenue)
+        gross, ebit = _num(row.gross_profit), _num(row.ebit)
+        out.append(
+            TickerQuarterRow(
+                period_end=row.period_end,
+                revenue=revenue,
+                revenue_growth_1y=_growth(revenue, _num(getattr(prior, "revenue", None))),
+                gross_margin=gross / revenue if gross is not None and revenue > 0 else None,
+                ebit=ebit,
+                ebit_margin=ebit / revenue if ebit is not None and revenue > 0 else None,
+                cfo=_num(row.cfo),
+                source=row.source,
+            )
+        )
+    return out
 
 
 def _ttm_row(row: Any) -> TickerTtmRow:
@@ -530,6 +574,7 @@ def load_names(
             closes=_floats(closes.get(inst.id, [])),
             adj_closes=_floats(adj.get(inst.id, [])),
             ttm=ttm.get(inst.id, []),
+            quarters=quarters_known_on(db, inst.id, today) if inst.currency else [],
             fy=fy.get(inst.id, []),
             splits=splits.get(inst.id, []),
             valuation=values.get(inst.id),
