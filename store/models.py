@@ -572,6 +572,45 @@ class MetricQuarter(Base):
     instrument: Mapped[Instrument] = relationship()
 
 
+class StrategySignal(Base):
+    """Names a strategy lists on a day, with every rule and its number.
+
+    Live rows only: the names found by a validation run are never written here, because the
+    forward record is the one without survivorship bias.
+    """
+
+    __tablename__ = "strategy_signal"
+
+    strategy: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    as_of: Mapped[date] = mapped_column(Date, primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(
+        ForeignKey("instrument.id", ondelete="CASCADE"), primary_key=True
+    )
+    checks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+
+    instrument: Mapped[Instrument] = relationship()
+
+
+class StrategyValidation(Base):
+    """One report per strategy version and sample. The holdout is written once."""
+
+    __tablename__ = "strategy_validation"
+
+    strategy: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sample: Mapped[str] = mapped_column(String(16), primary_key=True)
+    rules: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    report: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "sample IN ('development', 'holdout')", name="ck_strategy_validation_sample"
+        ),
+    )
+
+
 class MetricFy(Base):
     """Fiscal-year snapshot (revenue YoY, accrual, gems inputs). Curated columns only."""
 

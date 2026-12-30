@@ -255,6 +255,13 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 
 `Strategy` base class in `analytics/strategies/`, thresholds in `config/strategies.yaml`, `jobs.compute_strategies` → `strategy_signal`, `jobs.validate_strategy` → `strategy_validation`. Validation rules: Northstar §9. The thresholds are hypotheses and are committed before the first measurement.
 
+- `analytics/strategies/history.py` is the only way to read a past day: live list and validation share it.
+- The development sample passes when, at 12 months and after costs, the names beat similar ones on average (p ≤ 0.05 against random similar picks), beat the lookalikes, and do not fall by half much more often (5 points). At least 30 signals.
+- A change of rules needs a new `version`; a stored report refuses to be mixed with other rules.
+- The TTM check uses stored totals, which include later restatements: it can only leave a name out, never bring one in.
+- Survivorship: both sides come from today's members, but fallen names that later died are missing, so both controls and signals look better than they were.
+- Foreign listings are not read: Yubico has five quarters, so "was falling" is unknown for it.
+
 **Operator check:** the Turnaround report exists, good or bad; a fixture proves that a value filed after the test date is never used.
 
 ### Phase 2.2 — the other four strategies and the outcome log

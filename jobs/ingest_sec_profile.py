@@ -16,7 +16,7 @@ from store.settings import settings
 
 log = logging.getLogger("jobs.ingest_sec_profile")
 JOB_NAME = "ingest_sec_profile"
-UNIVERSES = ("valuation", "watchlist")
+UNIVERSES = ("valuation", "small_cap", "watchlist")
 
 
 def ingest(*, tickers: set[str] | None = None, resume: bool = False) -> dict[str, object]:
