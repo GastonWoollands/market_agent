@@ -290,6 +290,7 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 | — fallen, no turn | | +22% | +8% | 56% | 10% | 14% | |
 
 - The levels are too high to expect again: only names that still trade are stored, and the 2020 rebound is in the sample. Only the difference between rows is evidence.
+- The whole gain is the rebound of 2020 (looked at after the result, not a test): 25 signals of that year averaged +243% against +177% for similar names. The other 57 averaged 0% against +8%, behind similar names in 2018, 2021 and 2022.
 - The rule stays as it is. A changed rule is version 2, measured on its own.
 
 **Operator check:** the Turnaround report exists, good or bad; a fixture proves that a value filed after the test date is never used.
