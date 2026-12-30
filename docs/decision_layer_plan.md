@@ -48,7 +48,7 @@ This file is **not** the product contract. If intent, sources, universes, pages,
 | 1.20 | P/E for every name + operator scenarios | **P/E done** (branch `feat/pretrade-read`); scenarios contracted | P/E is display only, on Ticker, Compare and the peer table. Scenarios next |
 | R1 | Score validation (research) | Contracted 2026-11-08 | Quintile forward returns + IC of the Ideas rank; decides whether the rank shows in the pre-trade read |
 | Ops | Manual update in one command + backup | **Done** (branch `feat/manual-update`) | `make update` / `make update-full`. Scheduler and server deferred 2026-12-29 |
-| 2 | Quarterly facts + small caps (D) + foreign list (E) | Quarters **done** (PR #48); D **done** (branch `feat/small-cap-universe`); E **next** | `metric_quarter` with `filed_at`. Replaces the Gems universe |
+| 2 | Quarterly facts + small caps (D) + foreign list (E) | Quarters **done** (PR #48); D **done** (PR #49); E **done** (branch `feat/foreign-list`) | `metric_quarter` with `filed_at`. Replaces the Gems universe |
 | 2.1 | Strategy engine + validation, Turnaround first | Contracted 2026-12-29 | Report first, screen later |
 | 2.2 | The other four strategies + outcome log | Contracted 2026-12-29 | One validation report each |
 | 2.3 | Ideas by strategy + Today | Contracted 2026-12-29 | Prototype approved before code |
@@ -241,7 +241,12 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
    - Positive EBITDA is not required: it would drop 60% of the names in the revenue band, turnarounds among them. 182 of the 634 members have negative EBITDA.
    - Not part of `make update-full` yet: no strategy reads these names, and it would add about 21 minutes. Decide in 2.1. Until then their prices and filings are as old as the last `make small-caps`.
    - Limits: the revenue of insurers and lenders without deposits can also be partial; a strategy must not compare them on revenue.
-3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST.
+3. Universe `foreign`: yaml list, Yahoo bars and quarters, one currency per name. First entry YUBICO.ST. **Done:** `make foreign` (also in `make update-full`), and a quarters table on the Ticker page.
+   - Revenue checked against the company's report: Q3 2026 SEK 708.0M, Q3 2025 SEK 547.5M.
+   - Yahoo's operating income leaves out "other income": Yubico Q3 2026 is SEK 172.0M there and 179.3M in the report. The page says so; a strategy must not mix it with a filed EBIT.
+   - Yahoo sends no capex for Yubico, and its free cash flow equals CFO. Capex stays empty; free cash flow is unknown, not equal to CFO.
+   - Yahoo rows have no filing date: 2.1 must leave `source = yahoo` out of every validation.
+   - Soon after a session Yahoo can send the day without a close. That day is not stored and enters with the next run.
 
 **Operator check:** quarters of 10 companies match their filings by hand, including one non-calendar fiscal year and one restatement; Yubico shows its Q3 2026 revenue in SEK with the vendor label.
 

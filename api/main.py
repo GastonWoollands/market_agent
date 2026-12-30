@@ -417,6 +417,9 @@ def ticker_detail(ticker: str, db: Session = Depends(get_db)) -> TickerResponse:
         raise HTTPException(status_code=404, detail=f"{ticker.upper()} is not stored")
     bench = load_benchmarks(db, today=today)
     page = build_ticker(items[0], bench, today=today)
+    if items[0].currency is not None:
+        # Peers, implied credit and the pre-trade read assume dollars and SEC filings.
+        return page
     me = self_input(page)
     sector = load_peer_universe(db, me.sector, today=today) if me is not None else []
     if me is not None:

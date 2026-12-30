@@ -684,6 +684,7 @@ export type TickerIdentity = {
   sector: string | null;
   industry: string | null;
   cik: string | null;
+  currency?: string | null;
   universes: string[];
   tv_symbol: string;
   sector_etf: string | null;
@@ -1017,6 +1018,17 @@ export type TickerStreet = {
   revisions_unavailable: string | null;
 };
 
+export type TickerQuarterRow = {
+  period_end: string;
+  revenue: number;
+  revenue_growth_1y: number | null;
+  gross_margin: number | null;
+  ebit: number | null;
+  ebit_margin: number | null;
+  cfo: number | null;
+  source: string;
+};
+
 export type TickerTape = {
   stale: boolean;
   identity: TickerIdentity | null;
@@ -1025,6 +1037,7 @@ export type TickerTape = {
   bank?: TickerBank | null;
   pe: EarningsMultipleRow[];
   summary: TickerSummary | null;
+  quarters?: TickerQuarterRow[];
   ttm: TickerTtmRow[];
   fy: TickerFyRow[];
   technicals: TickerTechnicals | null;

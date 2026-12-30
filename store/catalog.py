@@ -19,6 +19,8 @@ class CatalogInstrument(BaseModel):
     industry: str | None = None
     exchange: str | None = None
     cik: str | None = None
+    # Only for curated foreign listings; None = US listing in dollars.
+    currency: str | None = None
 
 
 class UniverseCatalog(BaseModel):
@@ -87,6 +89,25 @@ class SmallCapConfig(BaseModel):
     min_quarters: int = 5
 
 
+class ForeignListing(BaseModel):
+    """Universe E: a curated non-US listing. Not a `ForeignFiler` (a US-listed ADR)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # Yahoo symbol with its market suffix: the dot keeps it out of the US-only paths.
+    ticker: str = Field(pattern=r"^[A-Z0-9-]+\.[A-Z]+$")
+    name: str
+    exchange: str
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+
+
+class ForeignConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str | None = None
+    listings: list[ForeignListing] = Field(default_factory=list)
+
+
 class GemsConfig(BaseModel):
     description: str | None = None
     min_market_cap_usd: int = 300_000_000
@@ -105,6 +126,7 @@ class UniversesFile(BaseModel):
     live: LiveTapeConfig = Field(default_factory=LiveTapeConfig)
     valuation: ValuationConfig = Field(default_factory=ValuationConfig)
     small_cap: SmallCapConfig = Field(default_factory=SmallCapConfig)
+    foreign: ForeignConfig = Field(default_factory=ForeignConfig)
     gems: GemsConfig = Field(default_factory=GemsConfig)
 
 

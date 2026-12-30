@@ -294,6 +294,7 @@ def eps_revisions_from_frames(symbol: str, trend: Any, revisions: Any) -> list[E
 # as None: banks have no operating income line, and labels vary by filer.
 _INCOME_ROWS: dict[str, tuple[str, ...]] = {
     "revenue": ("Total Revenue", "Operating Revenue"),
+    "gross_profit": ("Gross Profit",),
     "operating_income": ("Operating Income", "Total Operating Income As Reported"),
     "depreciation": (
         "Reconciled Depreciation",

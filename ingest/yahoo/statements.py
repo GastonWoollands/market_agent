@@ -47,6 +47,17 @@ class StatementTtm:
         return cls(points)
 
 
+def discrete_quarters(items: Sequence[QuarterlyStatement]) -> list[QuarterlyStatement]:
+    """Periods with a neighbour one quarter away. Many foreign companies report half-years, and
+    Yahoo lists those under the same quarterly statements."""
+    return [item for item in items if any(_a_quarter_apart(item, other) for other in items)]
+
+
+def _a_quarter_apart(left: QuarterlyStatement, right: QuarterlyStatement) -> bool:
+    low, high = QUARTER_GAP_DAYS
+    return low <= abs((left.period_end - right.period_end).days) <= high
+
+
 def _ttm(window: Sequence[QuarterlyStatement], cik: str, adr_ratio: Decimal) -> MetricTtm | None:
     if not _consecutive(window):
         return None
@@ -86,10 +97,8 @@ def _ttm(window: Sequence[QuarterlyStatement], cik: str, adr_ratio: Decimal) -> 
 
 
 def _consecutive(window: Sequence[QuarterlyStatement]) -> bool:
-    low, high = QUARTER_GAP_DAYS
     return all(
-        low <= (later.period_end - earlier.period_end).days <= high
-        for earlier, later in zip(window, window[1:], strict=False)
+        _a_quarter_apart(earlier, later) for earlier, later in zip(window, window[1:], strict=False)
     )
 
 

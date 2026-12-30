@@ -165,7 +165,9 @@ function CompareTable({ rows }: { rows: CompareRow[] }) {
             {rows.map((row) => (
               <th key={row.identity.ticker} className="px-3 py-2 text-right font-medium">
                 <TickerLink ticker={row.identity.ticker} />
-                <div className="text-[11px] font-normal text-mute">{row.identity.sector ?? DASH}</div>
+                <div className="text-[11px] font-normal text-mute">
+                  {row.identity.currency ? `prices in ${row.identity.currency}` : (row.identity.sector ?? DASH)}
+                </div>
               </th>
             ))}
           </tr>

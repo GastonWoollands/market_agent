@@ -35,6 +35,8 @@ class Instrument(Base):
     industry: Mapped[str | None] = mapped_column(String(128))
     cik: Mapped[str | None] = mapped_column(String(10), index=True)
     figi: Mapped[str | None] = mapped_column(String(12))
+    # Prices and statements of a curated foreign listing. NULL = US listing in dollars.
+    currency: Mapped[str | None] = mapped_column(String(3))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -549,6 +551,8 @@ class MetricQuarter(Base):
     """Discrete quarters, append-style: a restatement is a new row with its own `filed_at`.
 
     As known on day D = the newest `filed_at` ≤ D; as first filed = the oldest.
+    `yahoo` rows (foreign listings) are in `instrument.currency`, and their `filed_at` is the
+    day the job first saw the value: no filing date, so never an input of a validation.
     """
 
     __tablename__ = "metric_quarter"
