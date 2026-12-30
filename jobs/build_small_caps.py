@@ -26,6 +26,7 @@ from ingest.sec.quarters import QuarterHistory
 from ingest.yahoo import YahooClient
 from ingest.yahoo.errors import YahooError, YahooHttpError, YahooParseError
 from jobs.ingest_sec import BULK_BUILD_MARGIN, one_ticker_per_cik, write_facts
+from jobs.price_history import CHART_RANGE
 from jobs.runtime import tracked_job
 from store.canonical import DailyBar, SecTicker, StockSplit
 from store.catalog import CatalogInstrument, load_universes
@@ -45,7 +46,6 @@ from store.settings import settings
 log = logging.getLogger("jobs.build_small_caps")
 JOB_NAME = "build_small_caps"
 UNIVERSE = "small_cap"
-CHART_RANGE = "5y"
 # Above this share of failed price requests the stored membership is left as it was.
 MAX_FAILURE_SHARE = 0.05
 # A rebuild that loses more than a fifth of the names needs the operator's word.

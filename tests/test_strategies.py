@@ -327,16 +327,34 @@ def test_month_ends() -> None:
 
 
 def test_the_holdout_is_read_once_and_only_after_a_pass() -> None:
-    def stored(result: str, rules: str = "v1") -> Any:
-        report = {"verdict": {"result": result}}
-        return SimpleNamespace(rules=rules, report=report, read_at=datetime(2026, 12, 30))
+    rules = CONFIG.rules_of("turnaround")
 
-    assert refusal("development", "v1", None, None) is None  # type: ignore[arg-type]
-    assert "not passed" in refusal("holdout", "v1", None, None)  # type: ignore[arg-type, operator]
-    assert "not passed" in refusal("holdout", "v1", stored("fail"), None)  # type: ignore
-    assert refusal("holdout", "v1", stored("pass"), None) is None  # type: ignore[arg-type]
-    assert "was read" in refusal("holdout", "v1", stored("pass"), stored("pass"))  # type: ignore
-    assert "raise" in refusal("development", "v2", stored("fail"), None)  # type: ignore
+    def stored(result: str, used: dict[str, Any] = rules) -> Any:
+        report = {"verdict": {"result": result}}
+        return SimpleNamespace(rules=used, report=report, read_at=datetime(2026, 12, 30))
+
+    passed, failed = stored("pass"), stored("fail")
+    assert refusal("development", rules, None, None) is None
+    assert "not passed" in str(refusal("holdout", rules, None, None))
+    assert "not passed" in str(refusal("holdout", rules, failed, None))
+    assert refusal("holdout", rules, passed, None) is None
+    assert "was read" in str(refusal("holdout", rules, passed, passed))
+
+
+def test_a_measured_version_accepts_more_history_but_no_other_rules() -> None:
+    rules = CONFIG.rules_of("turnaround")
+
+    def changed(block: str, **values: Any) -> dict[str, Any]:
+        return rules | {block: rules[block] | values}
+
+    def answer(used: dict[str, Any]) -> str | None:
+        stored = SimpleNamespace(rules=used, report={"verdict": {"result": "too_few"}})
+        return refusal("development", rules, stored, None)
+
+    assert answer(changed("validation", first_signal="2022-12-01")) is None
+    assert "raise" in str(answer(changed("rules", max_vs_high=-0.4)))
+    assert "raise" in str(answer(changed("eligible", max_ttm_gap=0.5)))
+    assert "raise" in str(answer(changed("validation", round_trip_cost=0.0)))
 
 
 def test_a_mistyped_rule_fails() -> None:

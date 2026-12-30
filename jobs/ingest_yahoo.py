@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ingest.yahoo import YahooClient
 from ingest.yahoo.errors import YahooError, YahooHttpError
+from jobs.price_history import CHART_RANGE
 from jobs.runtime import tracked_job
 from store.engine import session_scope
 from store.repos import (
@@ -20,7 +21,6 @@ from store.repos import (
 log = logging.getLogger("jobs.ingest_yahoo")
 JOB_NAME = "ingest_yahoo"
 DEFAULT_UNIVERSE = "tape"
-CHART_RANGE = "5y"
 REQUIRED = {"tape": ("SPY", "XLK")}
 
 

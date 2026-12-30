@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from jobs.price_history import CHART_RANGE
 from store.catalog import CatalogInstrument
 from store.engine import session_scope
 from store.repos import (
@@ -67,7 +68,7 @@ def _hydrate(ticker: str, yahoo_symbol: str, *, need_chart: bool, need_quote: bo
             bars = []
             splits = []
             if need_chart:
-                bars, splits = client.fetch_history(yahoo_symbol, range_="5y")
+                bars, splits = client.fetch_history(yahoo_symbol, range_=CHART_RANGE)
             meta = client.chart_meta(yahoo_symbol)
             name, exchange = listing_from_chart_meta(ticker, meta)
             quotes = client.fetch_quotes([yahoo_symbol]) if need_quote or need_chart else []

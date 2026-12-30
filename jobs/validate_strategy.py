@@ -28,9 +28,15 @@ class ValidationRefused(RuntimeError):
     """The run would break a validation rule."""
 
 
+def _judged_by(rules: dict[str, Any]) -> dict[str, Any]:
+    """Everything but the start: a longer history is more evidence under the same rules."""
+    validation = {k: v for k, v in rules["validation"].items() if k != "first_signal"}
+    return rules | {"validation": validation}
+
+
 def refusal(sample: Sample, rules: dict[str, Any], development: Any, holdout: Any) -> str | None:
     for stored in (development, holdout):
-        if stored is not None and stored.rules != rules:
+        if stored is not None and _judged_by(stored.rules) != _judged_by(rules):
             return "the rules changed since this version was measured: raise `version`"
     if sample == "development":
         return None

@@ -114,6 +114,7 @@ class StrategyStudy:
         }
         return {
             "sample": sample,
+            "first_signal": self._rules.first_signal.isoformat(),
             "holdout_from": self._rules.holdout_from.isoformat(),
             "data_to": self._last_day.isoformat(),
             "eligible_names_per_month": int(np.median(signals.pool)) if signals.pool else 0,

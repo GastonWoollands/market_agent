@@ -261,7 +261,7 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 - The TTM check uses stored totals, which include later restatements: it can only leave a name out, never bring one in.
 - Survivorship: both sides come from today's members, but fallen names that later died are missing, so both controls and signals look better than they were.
 - Both jobs read the last complete US session that at least 80% of each universe has. Prices downloaded before 16:20 ET do not count for that day. When one universe is more than 7 days behind, the job stops and says which command refreshes it.
-- Only the five years that price jobs refresh are read: older bars can be on an old split basis.
+- Only the ten years that price jobs refresh are read (`jobs/price_history.py`, one window for all): older bars can be on an old split basis.
 - Foreign listings are not read: Yubico has five quarters, so "was falling" is unknown for it.
 
 **Result of Turnaround v1, development sample (2026-12-30): too few signals to judge.** Returns after 1% cost; holdout not read.

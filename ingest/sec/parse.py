@@ -47,6 +47,8 @@ EBIT_CONCEPTS = (
         "ExtraordinaryItemsNoncontrollingInterestsNet",
     ),
 )
+# As long as the stored prices, plus a year to compare the first one with.
+TTM_YEARS = 11
 DA_CONCEPTS = (
     ("us-gaap", "DepreciationDepletionAndAmortization"),
     ("us-gaap", "DepreciationAndAmortization"),
@@ -372,7 +374,7 @@ def ttm_history_from_facts(
     *,
     require_quarters: bool = True,
     today: date | None = None,
-    years: int = 5,
+    years: int = TTM_YEARS,
 ) -> list[MetricTtm]:
     facts = payload.get("facts")
     if not isinstance(facts, dict):

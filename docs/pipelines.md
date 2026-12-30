@@ -86,7 +86,7 @@ Each step needs the ones above it. Skip a block only if you do not care about th
 | # | Command | Why |
 |---|---------|-----|
 | 1 | `python -m jobs.seed_tape` | Instruments + `tape` / `watchlist` from `config/universes.yaml` (includes US indices/ETFs + international indices: Nikkei/DAX/FTSE/HSI/CSI 300 + EEM) |
-| 2 | `python -m jobs.ingest_yahoo` | 5y daily bars + delayed quotes for the tape (~40 names: US + intl indices + Treasury yield indices) |
+| 2 | `python -m jobs.ingest_yahoo` | 10y daily bars + delayed quotes for the tape (~40 names: US + intl indices + Treasury yield indices) |
 | 3 | `python -m jobs.ingest_fred` | FRED catalog (US spine: rates/inflation/growth/employment + FX: DXY/EUR/JPY/MXN/BRL/CNY + commodities: copper/oil/gas + global: ECB/BOJ/PBOC + credit curve: ICE BofA OAS / yield AAA…CCC, Baa−10Y, NFCI, STLFSI4; needs `FRED_API_KEY`) |
 | 3b | `python -m jobs.compute_regime` | `regime_snapshot` from stored FRED (Live band + `pack.regime`) |
 | 4 | `python -m jobs.ingest_polymarket` | Fed / inflation / recession odds |
@@ -131,7 +131,7 @@ Calendar still writes FOMC/CPI dates if Finnhub is unset; earnings just stay emp
 
 **Small caps (universe D).** `make small-caps` (`python -m jobs.build_small_caps`) is a separate monthly run of about 20 minutes. It reads the local bulk file (and downloads a newer one when SEC has it), applies `small_cap` in `config/universes.yaml`, asks Yahoo for the survivors and replaces membership only at the end. A name leaves on a rule, never because a vendor gave no answer. Membership stays as it was after a 429, more than 5% failed requests or unreadable filings, or when more than a fifth of the names would go (`--allow-shrink` accepts that). `--dry-run` applies the filing rules only; `--limit N` prices the first N and keeps membership. `job_run.extra.out` counts the names each rule left out. Run it after `ingest_sec --rebuild`, so a name that crossed $1B is not in both universes.
 
-**Foreign listings (universe E).** `make foreign` (`python -m jobs.ingest_foreign`, also a step of `make update-full`) reads `foreign.listings` in `config/universes.yaml` and asks Yahoo for five years of bars and the last quarters of each name: about five requests per name. To add one, write its Yahoo symbol with the market suffix, name, exchange and currency, then run the job. `meta.skipped` says why a name was left out: price or statements in another currency, or half-year reports. Quarters are added and never deleted. A name that leaves the yaml leaves the universe; its history stays. A new Yahoo suffix also needs its TradingView exchange in `store/tickers.py` `TV_EXCHANGE`, or the chart stays empty.
+**Foreign listings (universe E).** `make foreign` (`python -m jobs.ingest_foreign`, also a step of `make update-full`) reads `foreign.listings` in `config/universes.yaml` and asks Yahoo for ten years of bars and the last quarters of each name: about five requests per name. To add one, write its Yahoo symbol with the market suffix, name, exchange and currency, then run the job. `meta.skipped` says why a name was left out: price or statements in another currency, or half-year reports. Quarters are added and never deleted. A name that leaves the yaml leaves the universe; its history stays. A new Yahoo suffix also needs its TradingView exchange in `store/tickers.py` `TV_EXCHANGE`, or the chart stays empty.
 
 After a schema upgrade that adds `metric_fy`, backfill without rebuilding membership:
 
