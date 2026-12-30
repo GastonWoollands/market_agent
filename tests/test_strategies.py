@@ -1,6 +1,7 @@
 """Strategy engine, Turnaround and its validation. No network."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -18,15 +19,21 @@ from analytics.strategies.config import StrategiesFile, load_strategies
 from analytics.strategies.history import Bars, NameHistory
 from analytics.strategies.turnaround import Turnaround
 from analytics.strategies.validation import StrategyStudy, month_ends
+from jobs.strategy_data import StalePrices, shared_session
 from jobs.validate_strategy import refusal
 from store.catalog import CatalogInstrument
 from store.engine import engine
+from store.models import JobRun
 from store.repos import (
     bar_series,
+    ensure_membership,
+    last_full_price_run,
     replace_strategy_signals,
     save_strategy_validation,
+    strategy_rules_hashes,
     strategy_validation,
     upsert_instrument,
+    upsert_universe,
 )
 
 CONFIG = load_strategies()
@@ -122,6 +129,42 @@ def test_a_price_after_the_day_is_never_used() -> None:
 def test_the_high_is_one_year_long() -> None:
     snap = _history([500.0] * 20 + [100.0] * 300).on(date(2025, 12, 31))
     assert snap is not None and snap.high == 100.0
+
+
+def test_a_ttm_row_dated_a_few_days_apart_is_the_same_quarter() -> None:
+    history = _history(_fallen())
+    history._ttm = {ENDS[-1] - timedelta(days=2): (400.0, 1e7)}
+    assert history.on(DAY).shares == 1e7  # type: ignore[union-attr]
+    history._ttm = {ENDS[-2]: (400.0, 1e7)}
+    assert history.on(DAY).shares is None  # type: ignore[union-attr]
+
+
+# --- which session is read -----------------------------------------------------------------
+
+DAYS = [date(2026, 12, day) for day in (21, 22, 23, 24, 28, 29)]
+EVENING = datetime(2026, 12, 29, 22, 0, tzinfo=UTC)
+
+
+def test_the_session_is_one_that_most_names_have() -> None:
+    # One watchlist name already has the 29th.
+    bars = {"valuation": [DAYS[:-1]] * 9 + [DAYS], "small_cap": [DAYS] * 3}
+    assert shared_session(bars, dict.fromkeys(bars, EVENING)) == DAYS[-2]
+
+
+def test_prices_downloaded_before_the_close_do_not_count() -> None:
+    bars = {"valuation": [DAYS] * 3}
+    noon = datetime(2026, 12, 29, 17, 0, tzinfo=UTC)
+    assert shared_session(bars, {"valuation": noon}) == DAYS[-2]
+    assert shared_session(bars, {"valuation": EVENING}) == DAYS[-1]
+
+
+def test_a_universe_with_old_prices_stops_the_run() -> None:
+    old = [day - timedelta(days=21) for day in DAYS]
+    bars = {"valuation": [DAYS] * 3, "small_cap": [old] * 3}
+    with pytest.raises(StalePrices, match="small-caps"):
+        shared_session(bars, dict.fromkeys(bars, EVENING))
+    with pytest.raises(StalePrices):
+        shared_session(bars, {"valuation": EVENING})
 
 
 # --- Turnaround ----------------------------------------------------------------------------
@@ -237,6 +280,32 @@ def test_no_result_that_ends_in_the_holdout_reaches_development() -> None:
     assert study.report(signals, "holdout")["horizons"]["1m"]["signals"] == 1
 
 
+def test_a_missing_newest_bar_is_not_a_delisting() -> None:
+    names = _market()
+    bars = names[0].bars
+    entry = bars.days.index(names[0].on(DAY).last_bar) + 1  # type: ignore[union-attr]
+    cut = entry + 19
+    names[0].bars = Bars(bars.days[:cut], bars.close[:cut], bars.adj[:cut], bars.traded[:cut])
+    study = StrategyStudy(RULE, GATE, _rules(), names, last_day=bars.days[entry + 22])
+    assert study.report(study.signals(), "development")["horizons"]["1m"]["signals"] == 0
+
+
+def test_lookalikes_are_compared_on_the_same_signals() -> None:
+    study = _study(_market())
+    signals = study.signals()
+    signals.items.append(replace(signals.items[0], lookalikes=[]))
+    result = study.report(signals, "development")["horizons"]["1m"]
+    assert (result["signals"], result["lookalike_signals"]) == (2, 1)
+
+
+def test_the_hash_follows_the_rules_and_not_the_validation() -> None:
+    rules = CONFIG.turnaround.model_copy(update={"max_vs_high": -0.4})
+    changed = CONFIG.model_copy(update={"turnaround": rules})
+    assert changed.rules_hash("turnaround") != CONFIG.rules_hash("turnaround")
+    other = CONFIG.model_copy(update={"validation": _rules()})
+    assert other.rules_hash("turnaround") == CONFIG.rules_hash("turnaround")
+
+
 def test_a_name_that_stays_on_the_list_counts_once() -> None:
     names = _market(after=41.0)
     assert len(_study(names).signals().items) == 1
@@ -320,9 +389,40 @@ def test_signals_of_other_days_stay(session: Session) -> None:
     found = {upsert_instrument(session, item).id: [{"rule": "x"}]}
     first = datetime(2026, 12, 29, tzinfo=UTC).date()
     for day in (first, first + timedelta(days=1)):
-        replace_strategy_signals(session, "test", 1, day, found)
-    replace_strategy_signals(session, "test", 1, first + timedelta(days=1), {})
+        replace_strategy_signals(session, "test", 1, day, found, rules_hash="a")
+    replace_strategy_signals(session, "test", 1, first + timedelta(days=1), {}, rules_hash="a")
     session.flush()
     query = text("SELECT as_of FROM strategy_signal WHERE strategy = 'test'")
     assert [row[0] for row in session.execute(query)] == [first]
     assert bar_series(session, list(found)) == {}
+    assert strategy_rules_hashes(session, "test", 1) == {"a"}
+
+
+@needs_db
+def test_only_a_run_over_the_whole_universe_counts_as_a_price_run(session: Session) -> None:
+    universe = upsert_universe(session, "testuni", None)
+    session.flush()
+    for number in range(2):
+        item = CatalogInstrument(ticker=f"TESTRUN{number}", yahoo="X", name="Test")
+        ensure_membership(session, universe.id, upsert_instrument(session, item).id)
+
+    def run(hour: int, rows: int, status: str = "ok") -> datetime:
+        started = datetime(2026, 12, 29, hour, tzinfo=UTC)
+        extra = {"universe": "testuni"}
+        session.add(
+            JobRun(
+                job_name="ingest_yahoo",
+                started_at=started,
+                status=status,
+                rows_written=rows,
+                extra=extra,
+            )
+        )
+        session.flush()
+        return started
+
+    assert last_full_price_run(session, "testuni") is None
+    full = run(10, 2500)
+    run(12, 5)
+    run(14, 2500, status="error")
+    assert last_full_price_run(session, "testuni") == full

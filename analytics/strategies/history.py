@@ -20,6 +20,7 @@ from store.repos import quarter_chain
 YEAR_AGO_DAYS = (340, 395)
 YEAR_SESSIONS = 252
 TRADED_SESSIONS = 63
+PERIOD_SLACK_DAYS = 7
 
 
 @dataclass(frozen=True)
@@ -95,21 +96,23 @@ class NameHistory:
         self._filed = [row.filed_at for row in self._versions]
         self._ttm = ttm or {}
 
+    def _ttm_of(self, end: date) -> tuple[float | None, float | None]:
+        """A TTM row has no filing date: it is public once its last quarter is.
+
+        A 52/53-week filer dates the same quarter a few days apart in different filings.
+        """
+        nearest = min(self._ttm, key=lambda day: abs((day - end).days), default=None)
+        if nearest is None or abs((nearest - end).days) > PERIOD_SLACK_DAYS:
+            return None, None
+        return self._ttm[nearest]
+
     def on(self, day: date) -> Snapshot | None:
         last = bisect_right(self.bars.days, day)
         if last == 0:
             return None
         known = {r.period_end: r for r in self._versions[: bisect_right(self._filed, day)]}
         quarters = tuple(quarter_chain(list(known.values())))
-        # A TTM row has no filing date: it is public once its last quarter is.
-        revenue, shares = (
-            self._ttm.get(quarters[-1].period_end, (None, None))
-            if quarters
-            else (
-                None,
-                None,
-            )
-        )
+        revenue, shares = self._ttm_of(quarters[-1].period_end) if quarters else (None, None)
         close = self.bars.close
         return Snapshot(
             ticker=self.ticker,

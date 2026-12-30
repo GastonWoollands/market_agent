@@ -8,9 +8,9 @@ from collections import Counter
 from analytics.strategies.base import Eligibility
 from analytics.strategies.config import load_strategies
 from jobs.runtime import tracked_job
-from jobs.strategy_data import build_strategies, load_histories
+from jobs.strategy_data import build_strategies, load_strategy_data
 from store.engine import session_scope
-from store.repos import replace_strategy_signals
+from store.repos import replace_strategy_signals, strategy_rules_hashes
 
 log = logging.getLogger("jobs.compute_strategies")
 JOB_NAME = "compute_strategies"
@@ -22,12 +22,10 @@ def compute() -> dict[str, object]:
     out: Counter[str] = Counter()
     counts: dict[str, int] = {}
     with session_scope() as session:
-        names = load_histories(session)
-        if not names:
-            raise RuntimeError("No stored names. Run `make update-full` first.")
-        as_of = max(name.bars.days[-1] for name in names)
+        data = load_strategy_data(session)
+        as_of = data.session_day
         snaps = []
-        for name in names:
+        for name in data.names:
             snap = name.on(as_of)
             gap = eligibility.gap(snap)
             if gap is not None or snap is None:
@@ -35,12 +33,19 @@ def compute() -> dict[str, object]:
             else:
                 snaps.append((name.instrument_id, snap))
         for strategy in build_strategies(config).values():
+            rules_hash = config.rules_hash(strategy.name)
+            if strategy_rules_hashes(session, strategy.name, strategy.version) - {rules_hash}:
+                raise RuntimeError(
+                    f"The rules of {strategy.name} v{strategy.version} changed: raise `version`"
+                )
             found = {
                 instrument_id: [check.as_json() for check in strategy.checks(snap)]
                 for instrument_id, snap in snaps
                 if strategy.matches(snap)
             }
-            replace_strategy_signals(session, strategy.name, strategy.version, as_of, found)
+            replace_strategy_signals(
+                session, strategy.name, strategy.version, as_of, found, rules_hash=rules_hash
+            )
             counts[strategy.name] = len(found)
     return {
         "as_of": as_of.isoformat(),

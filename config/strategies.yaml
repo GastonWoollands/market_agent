@@ -20,7 +20,7 @@ turnaround:
 # Names a strategy may read, and the pool the comparisons are drawn from.
 eligible:
   min_sessions: 252
-  max_bar_age_days: 10
+  max_bar_age_days: 5
   max_quarter_age_days: 200
   min_traded_value_usd: 1000000
   # Their revenue tags can leave out part of the income.

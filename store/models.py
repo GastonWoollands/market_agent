@@ -587,6 +587,8 @@ class StrategySignal(Base):
     instrument_id: Mapped[int] = mapped_column(
         ForeignKey("instrument.id", ondelete="CASCADE"), primary_key=True
     )
+    # One version = one set of rules; the job refuses to mix two under the same number.
+    rules_hash: Mapped[str] = mapped_column(String(16), nullable=False)
     checks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
 
     instrument: Mapped[Instrument] = relationship()

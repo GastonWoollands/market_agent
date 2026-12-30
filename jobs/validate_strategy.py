@@ -16,7 +16,7 @@ from analytics.strategies.base import Eligibility
 from analytics.strategies.config import load_strategies
 from analytics.strategies.validation import Sample, StrategyStudy
 from jobs.runtime import tracked_job
-from jobs.strategy_data import build_strategies, load_histories
+from jobs.strategy_data import build_strategies, load_strategy_data
 from store.engine import session_scope
 from store.repos import save_strategy_validation, strategy_validation
 
@@ -53,13 +53,13 @@ def validate(name: str, *, sample: Sample, count_only: bool = False) -> dict[str
         reason = refusal(sample, rules, stored["development"], stored["holdout"])
         if reason and not count_only:
             raise ValidationRefused(f"{name} v{strategy.version}: {reason}")
-        names = load_histories(session)
+        data = load_strategy_data(session)
         study = StrategyStudy(
             strategy,
             Eligibility(config.eligible),
             config.validation,
-            names,
-            last_day=max(item.bars.days[-1] for item in names),
+            data.names,
+            last_day=data.session_day,
         )
         signals = study.signals()
         if count_only:

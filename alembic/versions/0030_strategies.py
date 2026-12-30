@@ -30,6 +30,7 @@ def upgrade() -> None:
             sa.ForeignKey("instrument.id", ondelete="CASCADE"),
             primary_key=True,
         ),
+        sa.Column("rules_hash", sa.String(16), nullable=False),
         sa.Column("checks", JSONB(), nullable=False),
     )
     op.create_table(

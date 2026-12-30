@@ -23,6 +23,7 @@ from analytics.strategies.history import NameHistory
 
 Sample = Literal["development", "holdout"]
 SIZES = 3
+STOPPED_AFTER_DAYS = 10
 BIG_FALL = -0.5
 SEED = 20261230
 
@@ -167,12 +168,16 @@ class StrategyStudy:
             names.add(item.name.instrument_id)
         if not own:
             return {"signals": 0, "names": 0}
+        paired = [(item, group) for item, group in zip(own, alike, strict=True) if group]
         return {
             "signals": len(own),
             "names": len(names),
             "strategy": _summary([[item] for item in own]),
             "similar": _summary(similar),
-            "lookalikes": _summary([group for group in alike if group]),
+            # Only the signals that have lookalikes, on both sides.
+            "lookalikes": _summary([group for _item, group in paired]),
+            "strategy_vs_lookalikes": _summary([[item] for item, _group in paired]),
+            "lookalike_signals": len(paired),
             "p_value": self._p_value(own, similar),
         }
 
@@ -197,6 +202,8 @@ class StrategyStudy:
             return None
         if (due < self._rules.holdout_from) != (sample == "development"):
             return None
+        if end >= len(days) and (self._last_day - days[-1]).days <= STOPPED_AFTER_DAYS:
+            return None  # still trading, its newest bar is only missing
         path = adj[entry : min(end, len(days) - 1) + 1]
         if path[0] <= 0:
             return None
@@ -222,7 +229,8 @@ class StrategyStudy:
         tests = {
             "beats_similar": own["mean"] > similar["mean"]
             and result["p_value"] <= rules.max_p_value,
-            "beats_lookalikes": bool(alike) and own["mean"] > alike["mean"],
+            "beats_lookalikes": bool(alike)
+            and result["strategy_vs_lookalikes"]["mean"] > alike["mean"],
             "falls_no_more": own["fell_half"] <= similar["fell_half"] + rules.max_extra_fall_rate,
         }
         return {"result": "pass" if all(tests.values()) else "fail", "tests": tests}

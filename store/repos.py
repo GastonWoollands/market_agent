@@ -1373,6 +1373,8 @@ def replace_strategy_signals(
     version: int,
     as_of: date,
     found: dict[int, list[dict[str, Any]]],
+    *,
+    rules_hash: str,
 ) -> None:
     """Rewrite one day of one strategy; earlier days are the forward record and stay."""
     session.execute(
@@ -1388,9 +1390,34 @@ def replace_strategy_signals(
             version=version,
             as_of=as_of,
             instrument_id=instrument_id,
+            rules_hash=rules_hash,
             checks=checks,
         )
         for instrument_id, checks in found.items()
+    )
+
+
+def strategy_rules_hashes(session: Session, strategy: str, version: int) -> set[str]:
+    stmt = select(StrategySignal.rules_hash).where(
+        StrategySignal.strategy == strategy, StrategySignal.version == version
+    )
+    return set(session.scalars(stmt.distinct()))
+
+
+def last_full_price_run(session: Session, universe: str) -> datetime | None:
+    """Start of the newest run that refreshed the bars of a whole universe."""
+    # `rows_written` counts members in `build_small_caps` and bars in `ingest_yahoo`. A run for a
+    # few tickers does not refresh the rest; a full one writes years per name.
+    if universe == "small_cap":
+        source, rows_per_name = (JobRun.job_name == "build_small_caps",), 0.5
+    else:
+        source = (JobRun.job_name == "ingest_yahoo", JobRun.extra["universe"].astext == universe)
+        rows_per_name = 250
+    enough = rows_per_name * universe_size(session, universe)
+    return session.scalar(
+        select(func.max(JobRun.started_at)).where(
+            *source, JobRun.status == "ok", JobRun.rows_written >= enough
+        )
     )
 
 

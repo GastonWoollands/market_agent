@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from functools import lru_cache
+from hashlib import sha256
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -57,6 +59,11 @@ class StrategiesFile(_Rules):
     turnaround: TurnaroundRules
     eligible: EligibleRules
     validation: ValidationRules
+
+    def rules_hash(self, name: str) -> str:
+        """Fingerprint of what decides a signal."""
+        text = json.dumps(self.rules_of(name) | {"validation": None}, sort_keys=True)
+        return sha256(text.encode()).hexdigest()[:16]
 
     def rules_of(self, name: str) -> dict[str, Any]:
         """Everything a stored result depends on."""
