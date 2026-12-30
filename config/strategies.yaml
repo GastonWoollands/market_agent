@@ -1,0 +1,46 @@
+# Strategy rules (Northstar §9). Hypotheses, written before they are measured.
+# Change a number -> raise `version`: a stored validation belongs to one set of rules.
+
+turnaround:
+  version: 1
+  # Close against the highest close of the last 252 sessions.
+  max_vs_high: -0.50
+  # Latest quarter against the same quarter a year before. Above max_growth it is an
+  # acquisition or a data error more often than a recovery.
+  min_growth: 0.0
+  max_growth: 1.0
+  # Of the four quarters before the latest one, how many fell against their year-ago quarter.
+  min_falling_quarters: 2
+  # EBIT margin change against the same quarter a year before.
+  min_margin_change: -0.02
+  # Operating cash flow of the last four quarters / their revenue. Cash itself is not stored
+  # with a filing date, so "enough cash" is read as "burns little".
+  min_cash_flow: -0.05
+
+# Names a strategy may read, and the pool the comparisons are drawn from.
+eligible:
+  min_sessions: 252
+  max_bar_age_days: 5
+  max_quarter_age_days: 200
+  min_traded_value_usd: 1000000
+  # Their revenue tags can leave out part of the income.
+  exclude_sectors: [Financials]
+  # Four quarters against the stored TTM: a wider gap is a change of tag or of perimeter.
+  max_ttm_gap: 0.05
+
+validation:
+  # Prices from this day on are the holdout. It is read once per version.
+  holdout_from: 2025-12-30
+  first_signal: 2022-12-01
+  horizons: { 6m: 126, 12m: 252 }
+  # A name that stays on the list is one observation, not one per month.
+  repeat_after_days: 365
+  round_trip_cost: 0.01
+  min_peers: 5
+  draws: 2000
+  # All must hold for the development sample to pass.
+  pass:
+    horizon: 12m
+    min_signals: 30
+    max_p_value: 0.05
+    max_extra_fall_rate: 0.05

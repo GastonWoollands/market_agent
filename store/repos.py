@@ -1,11 +1,11 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Float, cast, delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import aggregate_order_by, insert
 from sqlalchemy.orm import Session
 
 from store.canonical import (
@@ -58,6 +58,8 @@ from store.models import (
     ScoreExclusion,
     ShortInterest,
     StockSplitRow,
+    StrategySignal,
+    StrategyValidation,
     Universe,
     UniverseMember,
     ValuationDaily,
@@ -1327,6 +1329,122 @@ def quarter_chain(rows: Sequence[MetricQuarter]) -> list[MetricQuarter]:
             break
         left = [row for row in left if row.period_end < chain[-1].period_end]
     return chain[::-1]
+
+
+def quarter_versions(
+    session: Session, instrument_ids: Sequence[int], *, source: str
+) -> dict[int, list[MetricQuarter]]:
+    """Every stored version of every quarter, for readers that replay past days."""
+    stmt = select(MetricQuarter).where(
+        MetricQuarter.instrument_id.in_(list(instrument_ids)), MetricQuarter.source == source
+    )
+    out: dict[int, list[MetricQuarter]] = {}
+    for row in session.scalars(stmt):
+        out.setdefault(row.instrument_id, []).append(row)
+    return out
+
+
+BarColumns = tuple[list[date], list[float], list[float], list[int]]
+
+
+def bar_series(session: Session, instrument_ids: Sequence[int]) -> dict[int, BarColumns]:
+    """All stored bars as columns per name (date, close, adjusted close, volume), oldest first."""
+
+    def column(value: Any) -> Any:
+        return func.array_agg(aggregate_order_by(value, BarDaily.date))
+
+    stmt = (
+        select(
+            BarDaily.instrument_id,
+            column(BarDaily.date),
+            column(cast(BarDaily.close, Float(53))),
+            column(cast(BarDaily.adj_close, Float(53))),
+            column(BarDaily.volume),
+        )
+        .where(BarDaily.instrument_id.in_(list(instrument_ids)))
+        .group_by(BarDaily.instrument_id)
+    )
+    return {row[0]: (row[1], row[2], row[3], row[4]) for row in session.execute(stmt)}
+
+
+def replace_strategy_signals(
+    session: Session,
+    strategy: str,
+    version: int,
+    as_of: date,
+    found: dict[int, list[dict[str, Any]]],
+    *,
+    rules_hash: str,
+) -> None:
+    """Rewrite one day of one strategy; earlier days are the forward record and stay."""
+    session.execute(
+        delete(StrategySignal).where(
+            StrategySignal.strategy == strategy,
+            StrategySignal.version == version,
+            StrategySignal.as_of == as_of,
+        )
+    )
+    session.add_all(
+        StrategySignal(
+            strategy=strategy,
+            version=version,
+            as_of=as_of,
+            instrument_id=instrument_id,
+            rules_hash=rules_hash,
+            checks=checks,
+        )
+        for instrument_id, checks in found.items()
+    )
+
+
+def strategy_rules_hashes(session: Session, strategy: str, version: int) -> set[str]:
+    stmt = select(StrategySignal.rules_hash).where(
+        StrategySignal.strategy == strategy, StrategySignal.version == version
+    )
+    return set(session.scalars(stmt.distinct()))
+
+
+def last_full_price_run(session: Session, universe: str) -> datetime | None:
+    """Start of the newest run that refreshed the bars of a whole universe."""
+    # `rows_written` counts members in `build_small_caps` and bars in `ingest_yahoo`. A run for a
+    # few tickers does not refresh the rest; a full one writes years per name.
+    if universe == "small_cap":
+        source, rows_per_name = (JobRun.job_name == "build_small_caps",), 0.5
+    else:
+        source = (JobRun.job_name == "ingest_yahoo", JobRun.extra["universe"].astext == universe)
+        rows_per_name = 250
+    enough = rows_per_name * universe_size(session, universe)
+    return session.scalar(
+        select(func.max(JobRun.started_at)).where(
+            *source, JobRun.status == "ok", JobRun.rows_written >= enough
+        )
+    )
+
+
+def strategy_validation(
+    session: Session, strategy: str, version: int, sample: str
+) -> StrategyValidation | None:
+    return session.get(StrategyValidation, (strategy, version, sample))
+
+
+def save_strategy_validation(
+    session: Session,
+    strategy: str,
+    version: int,
+    sample: str,
+    rules: dict[str, Any],
+    report: dict[str, Any],
+) -> None:
+    """The development report can be redone. A second holdout read fails on the key."""
+    values = {"rules": rules, "report": report, "read_at": datetime.now(UTC)}
+    stmt = insert(StrategyValidation).values(
+        strategy=strategy, version=version, sample=sample, **values
+    )
+    if sample == "development":
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["strategy", "version", "sample"], set_=values
+        )
+    session.execute(stmt)
 
 
 def upsert_metric_fy(session: Session, instrument_id: int, item: FySnapshot) -> None:

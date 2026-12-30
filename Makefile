@@ -1,4 +1,4 @@
-.PHONY: update update-full prune db migrate seed yahoo yahoo-watch fred poly dynamics regime news finnhub-news fed-rss calendar pack outlook outlook-manual sec sec-rebuild sec-profile yahoo-val small-caps foreign valuation quant scores risk credit options cboe cboe-backfill kalshi cftc cftc-backfill finra finra-backfill estimates memos intraday backfill dump restore api web test
+.PHONY: update update-full prune db migrate seed yahoo yahoo-watch fred poly dynamics regime news finnhub-news fed-rss calendar pack outlook outlook-manual sec sec-rebuild sec-profile yahoo-val small-caps foreign strategies validate-turnaround valuation quant scores risk credit options cboe cboe-backfill kalshi cftc cftc-backfill finra finra-backfill estimates memos intraday backfill dump restore api web test
 
 db:
 	docker compose up -d db
@@ -77,6 +77,12 @@ small-caps:
 
 foreign:
 	.venv/bin/python -m jobs.ingest_foreign
+
+strategies:
+	.venv/bin/python -m jobs.compute_strategies
+
+validate-turnaround:
+	.venv/bin/python -m jobs.validate_strategy turnaround
 
 prune:
 	.venv/bin/python -m jobs.prune_valuation

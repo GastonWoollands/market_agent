@@ -437,6 +437,8 @@ Both write to `outlook_report` table. UI displays latest for the date.
 | `jobs.generate_outlook` | `outlook_report` | `--template`, `--as-of`, `--provider`, `--model` |
 | `jobs.ingest_sec` | `metric_ttm` (`source` sec, or yahoo for curated foreign filers), `metric_quarter` (SEC only, every filed version), `metric_fy`; valuation membership only with `--rebuild`, plus the curated foreign filers on every run | `--rebuild`, `--refresh-zip`, `--zip PATH`, `--per-cik`, `--tickers`, `--limit`, `--fy-only` |
 | `jobs.build_small_caps` | `small_cap` membership; `metric_ttm`, `metric_quarter`, `metric_fy`, `bar_daily`, `stock_split` of its members | `--dry-run`, `--limit`, `--zip`, `--allow-shrink` |
+| `jobs.compute_strategies` | `strategy_signal` (today's names per strategy, with each rule's number) | — |
+| `jobs.validate_strategy` | `strategy_validation` | `turnaround`, `--count` (signals only, no returns), `--holdout` (once per version) |
 | `jobs.ingest_foreign` | `foreign` membership; `instrument.currency`, `bar_daily`, `stock_split`, `metric_quarter` (`source` yahoo) of its members | — |
 | `jobs.prune_valuation` | removes stale `universe_member` (valuation) rows and their `valuation_daily` | `--dry-run` |
 | `jobs.compute_valuation` | `valuation_daily` | — |
