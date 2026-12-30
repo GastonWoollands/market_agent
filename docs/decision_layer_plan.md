@@ -49,7 +49,7 @@ This file is **not** the product contract. If intent, sources, universes, pages,
 | R1 | Score validation (research) | Contracted 2026-11-08 | Quintile forward returns + IC of the Ideas rank; decides whether the rank shows in the pre-trade read |
 | Ops | Manual update in one command + backup | **Done** (branch `feat/manual-update`) | `make update` / `make update-full`. Scheduler and server deferred 2026-12-29 |
 | 2 | Quarterly facts + small caps (D) + foreign list (E) | Quarters **done** (PR #48); D **done** (PR #49); E **done** (branch `feat/foreign-list`) | `metric_quarter` with `filed_at`. Replaces the Gems universe |
-| 2.1 | Strategy engine + validation, Turnaround first | Contracted 2026-12-29 | Report first, screen later |
+| 2.1 | Strategy engine + validation, Turnaround first | Engine **done** (branch `feat/strategy-turnaround`); Turnaround v1 **not validated**: too few signals | Report first, screen later |
 | 2.2 | The other four strategies + outcome log | Contracted 2026-12-29 | One validation report each |
 | 2.3 | Ideas by strategy + Today | Contracted 2026-12-29 | Prototype approved before code |
 | 3 | Book + pre-trade risk + what-if | Contracted 2026-11-08 | Holdings, risk contribution, VaR / ES, stress, sizing limit, "add X for $N". Needs a same-day `make update-full` |
@@ -263,6 +263,21 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
 - Both jobs read the last complete US session that at least 80% of each universe has. Prices downloaded before 16:20 ET do not count for that day. When one universe is more than 7 days behind, the job stops and says which command refreshes it.
 - Only the five years that price jobs refresh are read: older bars can be on an old split basis.
 - Foreign listings are not read: Yubico has five quarters, so "was falling" is unknown for it.
+
+**Result of Turnaround v1, development sample (2026-12-30): too few signals to judge.** Returns after 1% cost; holdout not read.
+
+| | Signals | Mean | Median | Doubled | Fell by half on the way | p |
+|---|---|---|---|---|---|---|
+| 12 months | 21 | +33% | +39% | 10% | 10% | 0.24 |
+| — similar names | | +24% | +12% | 9% | 11% | |
+| — fallen, no turn | | +26% | +5% | 14% | 27% | |
+| 6 months | 43 | +21% | +14% | 9% | 5% | 0.36 |
+| — similar names | | +18% | +8% | 5% | 5% | |
+| — fallen, no turn | | +26% | +11% | 9% | 10% | |
+
+- The differences are within chance. The clearest one is fewer deep falls than names that only fell; it is an observation, not a test that was set beforehand.
+- The limit is the five years of stored prices, not the rule: a longer history is the next step before any change of threshold.
+- Weak point seen in today's list, for a version 2: a name can match when its turn is two or three quarters old (AMAT, +53%) and only its price fell. An impairment a year ago also makes the margin look better (UCTT a quarter earlier, OEC).
 
 **Operator check:** the Turnaround report exists, good or bad; a fixture proves that a value filed after the test date is never used.
 
