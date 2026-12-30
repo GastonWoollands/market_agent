@@ -72,6 +72,21 @@ class ValuationConfig(BaseModel):
         return frozenset(item.ticker.upper() for item in self.foreign_filers if item.bank)
 
 
+class SmallCapConfig(BaseModel):
+    """Universe D. The floors are starting values, not validated ones (Northstar §7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    description: str | None = None
+    exchanges: list[str] = Field(default_factory=lambda: ["NYSE", "Nasdaq"])
+    min_revenue_usd: int = 50_000_000
+    max_revenue_usd: int = 1_000_000_000
+    min_market_cap_usd: int = 100_000_000
+    max_market_cap_usd: int = 5_000_000_000
+    min_traded_value_usd: int = 1_000_000
+    min_quarters: int = 5
+
+
 class GemsConfig(BaseModel):
     description: str | None = None
     min_market_cap_usd: int = 300_000_000
@@ -89,6 +104,7 @@ class UniversesFile(BaseModel):
     watchlist: UniverseCatalog
     live: LiveTapeConfig = Field(default_factory=LiveTapeConfig)
     valuation: ValuationConfig = Field(default_factory=ValuationConfig)
+    small_cap: SmallCapConfig = Field(default_factory=SmallCapConfig)
     gems: GemsConfig = Field(default_factory=GemsConfig)
 
 

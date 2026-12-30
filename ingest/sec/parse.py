@@ -220,6 +220,12 @@ PARENT_EQUITY_CONCEPTS = (
     ("ifrs-full", "Equity"),
 )
 # Forms whose XBRL periods count. Foreign filers tag quarters in some 6-K reports.
+# The total, or its two parts when the filer tags no total (RBCAA).
+DEPOSIT_CONCEPTS = (
+    ("Deposits",),
+    ("DepositsDomestic", "DepositsForeign"),
+    ("InterestBearingDepositLiabilities", "NoninterestBearingDepositLiabilities"),
+)
 PERIOD_FORMS = ("10-Q", "10-K", "20-F", "40-F", "6-K")
 ANNUAL_DAYS = (320, 400)
 QUARTER_DAYS = (60, 120)
@@ -546,6 +552,34 @@ def usable_ttm(metric: MetricTtm) -> bool:
     if metric.net_debt is None or metric.fcf is None:
         return False
     return True
+
+
+def deposits_held(payload: dict[str, Any], as_of: date) -> Decimal | None:
+    """Customer deposits on the balance sheet of `as_of`: large only at a bank."""
+    for concepts in DEPOSIT_CONCEPTS:
+        values = [_deposits_on(payload, concept, as_of) for concept in concepts]
+        known = [value for value in values if value is not None]
+        if known:
+            return sum(known, Decimal(0))
+    return None
+
+
+def _deposits_on(payload: dict[str, Any], concept: str, as_of: date) -> Decimal | None:
+    facts = payload.get("facts")
+    rows = _unit_rows(facts, "us-gaap", concept, ("USD",)) if isinstance(facts, dict) else []
+    held = [row for row in rows if _as_date(row.get("end")) == as_of]
+    return _as_decimal(max(held, key=lambda row: str(row.get("filed")))["val"]) if held else None
+
+
+def files_domestic_forms(payload: dict[str, Any], as_of: date) -> bool:
+    """Whether the revenue of `as_of` comes from a 10-Q or 10-K, not a 20-F, 40-F or 6-K."""
+    facts = payload.get("facts")
+    return isinstance(facts, dict) and any(
+        str(row.get("form") or "").startswith("10-")
+        for taxonomy, concept in REVENUE_CONCEPTS
+        for row in _unit_rows(facts, taxonomy, concept, ("USD",))
+        if _as_date(row.get("end")) == as_of
+    )
 
 
 def fresh_ttm(
