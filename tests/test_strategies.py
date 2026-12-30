@@ -338,6 +338,7 @@ def test_the_holdout_is_read_once_and_only_after_a_pass() -> None:
     assert "not passed" in str(refusal("holdout", rules, None, None))
     assert "not passed" in str(refusal("holdout", rules, failed, None))
     assert refusal("holdout", rules, passed, None) is None
+    assert "closed" in str(refusal("development", rules, passed, passed))
     assert "was read" in str(refusal("holdout", rules, passed, passed))
 
 
@@ -347,11 +348,15 @@ def test_a_measured_version_accepts_more_history_but_no_other_rules() -> None:
     def changed(block: str, **values: Any) -> dict[str, Any]:
         return rules | {block: rules[block] | values}
 
-    def answer(used: dict[str, Any]) -> str | None:
-        stored = SimpleNamespace(rules=used, report={"verdict": {"result": "too_few"}})
-        return refusal("development", rules, stored, None)
+    def answer(used: dict[str, Any], sample: Any = "development") -> str | None:
+        stored = SimpleNamespace(rules=used, report={"verdict": {"result": "pass"}})
+        return refusal(sample, rules, stored, None)
 
-    assert answer(changed("validation", first_signal="2022-12-01")) is None
+    longer = changed("validation", first_signal="2022-12-01")
+    assert answer(longer) is None
+    assert "run development again" in str(answer(longer, "holdout"))
+    # Dropping the first years could turn a failure into a pass.
+    assert "raise" in str(answer(changed("validation", first_signal="2015-01-01")))
     assert "raise" in str(answer(changed("rules", max_vs_high=-0.4)))
     assert "raise" in str(answer(changed("eligible", max_ttm_gap=0.5)))
     assert "raise" in str(answer(changed("validation", round_trip_cost=0.0)))
@@ -439,8 +444,8 @@ def test_only_a_run_over_the_whole_universe_counts_as_a_price_run(session: Sessi
         session.flush()
         return started
 
-    assert last_full_price_run(session, "testuni") is None
+    assert last_full_price_run(session, "testuni", bars_per_name=1000) is None
     full = run(10, 2500)
     run(12, 5)
     run(14, 2500, status="error")
-    assert last_full_price_run(session, "testuni") == full
+    assert last_full_price_run(session, "testuni", bars_per_name=1000) == full

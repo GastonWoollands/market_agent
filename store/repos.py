@@ -1404,15 +1404,17 @@ def strategy_rules_hashes(session: Session, strategy: str, version: int) -> set[
     return set(session.scalars(stmt.distinct()))
 
 
-def last_full_price_run(session: Session, universe: str) -> datetime | None:
+def last_full_price_run(
+    session: Session, universe: str, *, bars_per_name: int
+) -> datetime | None:
     """Start of the newest run that refreshed the bars of a whole universe."""
     # `rows_written` counts members in `build_small_caps` and bars in `ingest_yahoo`. A run for a
-    # few tickers does not refresh the rest; a full one writes years per name.
+    # few tickers, or one cut short by a 429, does not refresh the rest.
     if universe == "small_cap":
-        source, rows_per_name = (JobRun.job_name == "build_small_caps",), 0.5
+        source, rows_per_name = (JobRun.job_name == "build_small_caps",), 0.8
     else:
         source = (JobRun.job_name == "ingest_yahoo", JobRun.extra["universe"].astext == universe)
-        rows_per_name = 250
+        rows_per_name = bars_per_name
     enough = rows_per_name * universe_size(session, universe)
     return session.scalar(
         select(func.max(JobRun.started_at)).where(

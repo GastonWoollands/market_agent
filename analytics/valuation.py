@@ -18,6 +18,8 @@ from typing import Any
 MIN_COMPARABLE_OBS = 750
 LOOKBACK_DAYS = 5 * 365 + 30
 YEAR_DAYS = 365
+# Longest wait for a session before the day a year ago. Further back is another period.
+PRIOR_SLACK = timedelta(days=10)
 
 
 @dataclass(frozen=True)
@@ -120,10 +122,11 @@ def snapshot(
     day, multiple, ev, ebitda = series[-1]
     comparable = len(series) >= min_obs
     pctile = percentile_rank([item[1] for item in series], multiple) if comparable else None
-    prior = _on_or_before(series, day - timedelta(days=year_days))
+    year_ago = day - timedelta(days=year_days)
+    prior = _on_or_before(series, year_ago)
     growth = None
     rerate = None
-    if prior is not None:
+    if prior is not None and year_ago - prior[0] <= PRIOR_SLACK:
         _prior_day, prior_multiple, _prior_ev, prior_ebitda = prior
         if prior_ebitda > 0:
             growth = ebitda / prior_ebitda - 1.0

@@ -28,21 +28,24 @@ class ValidationRefused(RuntimeError):
     """The run would break a validation rule."""
 
 
-def _judged_by(rules: dict[str, Any]) -> dict[str, Any]:
-    """Everything but the start: a longer history is more evidence under the same rules."""
+def _without_start(rules: dict[str, Any]) -> dict[str, Any]:
     validation = {k: v for k, v in rules["validation"].items() if k != "first_signal"}
     return rules | {"validation": validation}
 
 
 def refusal(sample: Sample, rules: dict[str, Any], development: Any, holdout: Any) -> str | None:
-    for stored in (development, holdout):
-        if stored is not None and _judged_by(stored.rules) != _judged_by(rules):
-            return "the rules changed since this version was measured: raise `version`"
-    if sample == "development":
-        return None
     if holdout is not None:
-        return f"the holdout of this version was read on {holdout.read_at:%Y-%m-%d}"
-    if development is None or development.report["verdict"]["result"] != "pass":
+        return f"the holdout of this version was read on {holdout.read_at:%Y-%m-%d}: it is closed"
+    if development is not None and development.rules != rules:
+        # An earlier start is more evidence under the same rules. A later one drops evidence.
+        start, stored = (r["validation"]["first_signal"] for r in (rules, development.rules))
+        if _without_start(development.rules) != _without_start(rules) or start > stored:
+            return "the rules changed since this version was measured: raise `version`"
+        if sample == "holdout":
+            return "the sample starts earlier than the one measured: run development again"
+    if sample == "holdout" and (
+        development is None or development.report["verdict"]["result"] != "pass"
+    ):
         return "the development sample has not passed"
     return None
 
@@ -71,6 +74,11 @@ def validate(name: str, *, sample: Sample, count_only: bool = False) -> dict[str
         if count_only:
             years = Counter(item.day.year for item in signals.items)
             return {"signals_by_year": dict(years), "left_out": dict(signals.out)}
+        if not signals.pool or signals.pool[0] == 0:
+            raise ValidationRefused(
+                f"stored prices do not reach {config.validation.first_signal}: "
+                "run `make update-full` and `make small-caps`"
+            )
         report = study.report(signals, sample)
         save_strategy_validation(session, name, strategy.version, sample, rules, report)
     return report

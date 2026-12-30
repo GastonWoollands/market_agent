@@ -39,7 +39,10 @@ def _dec(value: float | None, places: int = 6) -> Decimal | None:
 
 
 def fundamentals(metrics: list, basis: ShareBasis) -> list[Fundamental]:
-    """TTM rows usable for EV/EBITDA, shares put on the split basis of the stored closes.
+    """TTM rows for EV/EBITDA, shares put on the split basis of the stored closes.
+
+    A quarter that cannot carry a multiple (a loss, no net debt, no shares) stays as an empty
+    row: its days have no multiple, instead of one on the earnings of years before.
 
     The basis is placed on the full share series: dropping a negative-EBITDA quarter first
     would break the adjacent-pair match in ShareBasis.
@@ -48,14 +51,15 @@ def fundamentals(metrics: list, basis: ShareBasis) -> list[Fundamental]:
     factors = basis.factors([(metric.as_of, float(metric.shares)) for metric in counted])
     factor_by_day = {metric.as_of: factor for metric, factor in zip(counted, factors, strict=True)}
     return [
-        Fundamental(
+        Fundamental(metric.as_of, ebitda=0.0, net_debt=0.0, shares=0.0)
+        if multiple_gaps(metric)
+        else Fundamental(
             as_of=metric.as_of,
             ebitda=float(metric.ebitda),
             net_debt=float(metric.net_debt),
             shares=float(metric.shares) * factor_by_day[metric.as_of],
         )
-        for metric in counted
-        if metric.ebitda is not None and metric.net_debt is not None and metric.ebitda > 0
+        for metric in metrics
     ]
 
 

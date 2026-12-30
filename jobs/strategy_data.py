@@ -17,7 +17,7 @@ from analytics.strategies.base import Strategy
 from analytics.strategies.config import StrategiesFile
 from analytics.strategies.history import Bars, NameHistory
 from analytics.strategies.turnaround import Turnaround
-from jobs.price_history import REFRESHED
+from jobs.price_history import FULL_RUN_BARS, REFRESHED
 from store.repos import (
     bar_series,
     instruments_in_universe,
@@ -96,7 +96,10 @@ def load_strategy_data(session: Session) -> StrategyData:
         ]
         for universe in UNIVERSES
     }
-    refreshed = {universe: last_full_price_run(session, universe) for universe in UNIVERSES}
+    refreshed = {
+        universe: last_full_price_run(session, universe, bars_per_name=FULL_RUN_BARS)
+        for universe in UNIVERSES
+    }
     return StrategyData(names, shared_session(last_bars, refreshed))
 
 
