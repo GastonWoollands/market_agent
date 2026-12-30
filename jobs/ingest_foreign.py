@@ -18,6 +18,7 @@ from ingest.yahoo import YahooClient
 from ingest.yahoo.errors import YahooError
 from ingest.yahoo.parse import open_session
 from ingest.yahoo.statements import discrete_quarters, reports_half_years
+from jobs.price_history import CHART_RANGE
 from jobs.runtime import tracked_job
 from store.canonical import DailyBar, QuarterlyStatement, StockSplit
 from store.catalog import CatalogInstrument, ForeignConfig, ForeignListing, load_universes
@@ -35,7 +36,6 @@ from store.repos import (
 log = logging.getLogger("jobs.ingest_foreign")
 JOB_NAME = "ingest_foreign"
 UNIVERSE = "foreign"
-CHART_RANGE = "5y"
 
 
 class ListingSkipped(Exception):

@@ -17,6 +17,7 @@ from analytics.strategies.base import Strategy
 from analytics.strategies.config import StrategiesFile
 from analytics.strategies.history import Bars, NameHistory
 from analytics.strategies.turnaround import Turnaround
+from jobs.price_history import FULL_RUN_BARS, REFRESHED
 from store.repos import (
     bar_series,
     instruments_in_universe,
@@ -36,8 +37,6 @@ CLOSE_IS_FINAL = time(16, 20)
 RECENT_BARS = 15
 MIN_SHARE = 0.8
 MAX_LAG_DAYS = 7
-# What every price job downloads (`CHART_RANGE`), less a few days.
-REFRESHED_YEARS = timedelta(days=5 * 365 - 5)
 
 
 def build_strategies(config: StrategiesFile) -> dict[str, Strategy]:
@@ -97,7 +96,10 @@ def load_strategy_data(session: Session) -> StrategyData:
         ]
         for universe in UNIVERSES
     }
-    refreshed = {universe: last_full_price_run(session, universe) for universe in UNIVERSES}
+    refreshed = {
+        universe: last_full_price_run(session, universe, bars_per_name=FULL_RUN_BARS)
+        for universe in UNIVERSES
+    }
     return StrategyData(names, shared_session(last_bars, refreshed))
 
 
@@ -114,7 +116,7 @@ def load_histories(session: Session, universes: Sequence[str] = UNIVERSES) -> li
             continue
         # Older bars are no longer refreshed, so a later split leaves them on the old basis.
         days = bars[item.id][0]
-        start = bisect_left(days, days[-1] - REFRESHED_YEARS)
+        start = bisect_left(days, days[-1] - REFRESHED)
         days, close, adj, volume = (column[start:] for column in bars[item.id])
         closes = np.array(close, dtype=float)
         rows = [row for row in ttm.get(item.id, []) if row.source == "sec"]

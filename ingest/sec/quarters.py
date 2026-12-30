@@ -35,7 +35,8 @@ from ingest.sec.parse import (
 from ingest.sec.xbrl import as_date, as_decimal, unit_rows
 from store.canonical import MetricQuarter
 
-HISTORY_YEARS = 7
+# Ten years of prices, and two before them: a growth rate and the quarters it is compared with.
+HISTORY_YEARS = 12
 # Twelve to seventeen weeks: a two-month stub after a new fiscal year is not a quarter.
 QUARTER_DAYS = (80, 120)
 QUARTER_LENGTH = 91

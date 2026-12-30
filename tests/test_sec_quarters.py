@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ingest.sec.quarters import QuarterHistory
+from ingest.sec.quarters import HISTORY_YEARS, QuarterHistory
 from store.canonical import MetricQuarter
 from store.catalog import CatalogInstrument
 from store.engine import engine
@@ -398,7 +398,7 @@ def test_first_date_does_not_depend_on_where_the_window_starts() -> None:
     """KO: the oldest quarter needs the year before it to notice a recast."""
     rows = _year()
     facts = {"cik": 1, "facts": {"us-gaap": {"Revenues": {"units": {"USD": rows}}}}}
-    late = QuarterHistory(facts, today=date(2032, 12, 20)).versions()
+    late = QuarterHistory(facts, today=date(2025 + HISTORY_YEARS, 12, 20)).versions()
     assert _seen(late) == [("2025-12-31", "2026-02-20", 170)]
 
 

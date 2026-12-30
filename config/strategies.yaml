@@ -31,7 +31,8 @@ eligible:
 validation:
   # Prices from this day on are the holdout. It is read once per version.
   holdout_from: 2025-12-30
-  first_signal: 2022-12-01
+  # The first month with a year of stored prices behind it.
+  first_signal: 2018-01-01
   horizons: { 6m: 126, 12m: 252 }
   # A name that stays on the list is one observation, not one per month.
   repeat_after_days: 365
