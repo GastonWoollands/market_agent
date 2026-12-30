@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -13,10 +13,10 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from api.ticker import Benchmarks, NameInputs, build_ticker
+from api.ticker import Benchmarks, NameInputs, build_compare, build_ticker
 from ingest.yahoo.errors import YahooHttpError
-from ingest.yahoo.parse import quarterly_statements_from_frames
-from ingest.yahoo.statements import discrete_quarters
+from ingest.yahoo.parse import open_session, quarterly_statements_from_frames
+from ingest.yahoo.statements import discrete_quarters, reports_half_years
 from jobs.ingest_foreign import ForeignListingSync, ForeignReport
 from store.canonical import DailyBar, QuarterlyStatement
 from store.catalog import CatalogInstrument, ForeignConfig, ForeignListing, load_universes
@@ -31,6 +31,8 @@ from store.repos import (
 from store.tickers import tv_symbol
 
 DAY = date(2026, 12, 30)
+NOW = datetime(2026, 12, 30, 1, 0, tzinfo=UTC)
+HALVES = ("2025-06-30", "2025-12-31", "2026-06-30")
 LISTING = ForeignListing(ticker="TESTX.ST", name="Test AB", exchange="Stockholm", currency="SEK")
 ENDS = ("2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30")
 
@@ -52,10 +54,11 @@ class FakeYahoo:
         *,
         currency: str | None = "SEK",
         error: Exception | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> None:
         self.quarters = [_quarter(end) for end in ENDS] if quarters is None else quarters
-        self.currency = currency
         self.error = error
+        self.meta = meta or {"currency": currency}
 
     def fetch_history(self, symbol: str, *, range_: str) -> tuple[list[DailyBar], list[Any]]:
         if self.error is not None:
@@ -74,7 +77,7 @@ class FakeYahoo:
         return [bar], []
 
     def chart_meta(self, symbol: str) -> dict[str, Any]:
-        return {"currency": self.currency}
+        return self.meta
 
     def fetch_quarterly_statements(self, symbol: str) -> list[QuarterlyStatement]:
         return self.quarters
@@ -114,16 +117,38 @@ def test_yubico_shape_operating_revenue_an_empty_column_and_no_capex() -> None:
 
 
 def test_half_years_are_not_quarters() -> None:
-    halves = [_quarter(end) for end in ("2025-06-30", "2025-12-31", "2026-06-30")]
-    assert discrete_quarters(halves) == []
-    mixed = [_quarter(end) for end in ("2025-06-30", "2026-03-31", "2026-06-30")]
-    assert [item.period_end.month for item in discrete_quarters(mixed)] == [3, 6]
+    halves = [_quarter(end) for end in HALVES]
+    assert discrete_quarters(halves) == [] and reports_half_years(halves)
+    # The company switched to quarters in 2026: December closes a half-year.
+    ends = ("2025-06-30", "2025-12-31", "2026-03-31", "2026-06-30")
+    switched = [_quarter(end) for end in ends]
+    assert [item.period_end.month for item in discrete_quarters(switched)] == [3, 6]
+    assert not reports_half_years(switched)
+    assert len(discrete_quarters([_quarter(end) for end in ENDS])) == 5
+
+
+def _meta(start: str, end: str) -> dict[str, Any]:
+    regular = {"start": pd.Timestamp(start), "end": pd.Timestamp(end)}
+    return {
+        "currency": "SEK",
+        "exchangeTimezoneName": "Europe/Stockholm",
+        "currentTradingPeriod": {"regular": regular},
+    }
+
+
+def test_a_price_is_a_close_only_after_the_session() -> None:
+    meta = _meta("2026-12-29T09:00+01:00", "2026-12-29T17:30+01:00")
+    assert open_session(meta, datetime(2026, 12, 29, 13, 0, tzinfo=UTC)) == date(2026, 12, 29)
+    assert open_session(meta, datetime(2026, 12, 29, 16, 40, tzinfo=UTC)) == date(2026, 12, 29)
+    assert open_session(meta, datetime(2026, 12, 29, 17, 0, tzinfo=UTC)) is None
+    assert open_session({}, datetime(2026, 12, 29, 13, 0, tzinfo=UTC)) is None
 
 
 def test_tradingview_symbol_of_a_stockholm_listing() -> None:
     assert tv_symbol("YUBICO.ST") == "OMXSTO:YUBICO"
     assert tv_symbol("VOLV-B.ST") == "OMXSTO:VOLV_B"
     assert tv_symbol("BRK-B") == "BRK-B"
+    assert tv_symbol("ST") == "ST"  # Sensata, not the Stockholm suffix
 
 
 # --- ticker page ---------------------------------------------------------------------------
@@ -165,6 +190,22 @@ def test_the_page_shows_kronor_and_no_comparison_with_spy() -> None:
     assert page(None).risk.beta_spy == pytest.approx(1.0)
 
 
+def test_compare_does_not_correlate_across_currencies() -> None:
+    series = [(date.fromordinal(DAY.toordinal() - 60 + i), 100.0 + i % 7) for i in range(60)]
+    items = [
+        NameInputs(
+            instrument=SimpleNamespace(ticker=ticker, name=ticker, currency=currency),
+            closes=series,
+            adj_closes=series,
+        )
+        for ticker, currency in (("A.ST", "SEK"), ("B.ST", "SEK"), ("C", None))
+    ]
+    page = build_compare(items, Benchmarks(), requested=[], missing=[], today=DAY)
+    matrix = page.corr.matrix
+    assert matrix[0][1] == pytest.approx(1.0) and matrix[2][2] == pytest.approx(1.0)
+    assert matrix[0][2] is None and matrix[2][1] is None
+
+
 # --- storage (Postgres, rolled back) -------------------------------------------------------
 
 
@@ -199,7 +240,7 @@ def _run(db: Session, yahoo: FakeYahoo, *listings: ForeignListing) -> ForeignRep
         db.flush()
 
     config = ForeignConfig(listings=list(listings))
-    return ForeignListingSync(config, yahoo, today=DAY, session_factory=scope).run()  # type: ignore[arg-type]
+    return ForeignListingSync(config, yahoo, now=NOW, session_factory=scope).run()  # type: ignore[arg-type]
 
 
 def _members(db: Session) -> list[str]:
@@ -219,6 +260,12 @@ def test_a_listing_is_stored_with_its_currency_and_quarters(session: Session) ->
     # A later upsert without a currency (another job) must not turn kronor into dollars.
     item = CatalogInstrument(ticker=LISTING.ticker, yahoo=LISTING.ticker, name="Test AB")
     assert upsert_instrument(session, item).currency == "SEK"
+
+
+@needs_db
+def test_a_price_of_an_open_session_is_not_stored(session: Session) -> None:
+    trading = _meta("2026-12-29T09:00+01:00", "2026-12-31T17:30+01:00")
+    assert _run(session, FakeYahoo(meta=trading), LISTING).bars == 0
 
 
 @needs_db
@@ -247,7 +294,7 @@ def test_quarters_accumulate_and_only_changes_are_written(session: Session) -> N
     [
         FakeYahoo(currency="GBp"),
         FakeYahoo([_quarter(end, currency="EUR") for end in ENDS]),
-        FakeYahoo([_quarter("2025-12-31"), _quarter("2026-06-30")]),
+        FakeYahoo([_quarter(end) for end in HALVES]),
     ],
 )
 def test_a_name_that_breaks_a_rule_is_skipped(session: Session, yahoo: FakeYahoo) -> None:
@@ -262,8 +309,9 @@ def test_silence_keeps_a_member_and_the_list_removes_it(session: Session) -> Non
     _run(session, FakeYahoo(), LISTING)
     silent = _run(session, FakeYahoo(error=YahooHttpError("timeout")), LISTING)
     assert silent.failures and _members(session) == [LISTING.ticker]
-    empty = _run(session, FakeYahoo([]), LISTING)
-    assert empty.failures and _members(session) == [LISTING.ticker]
+    for sent in ([], [_quarter("2026-09-30")], [_quarter("2026-03-31"), _quarter("2026-09-30")]):
+        thin = _run(session, FakeYahoo(sent), LISTING)
+        assert thin.failures and _members(session) == [LISTING.ticker]
     _run(session, FakeYahoo())
     assert _members(session) == []
     assert instrument_by_ticker(session, LISTING.ticker) is not None

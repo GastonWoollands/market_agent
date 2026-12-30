@@ -33,7 +33,7 @@ def normalize_us_ticker(raw: str) -> str:
 
 def tv_symbol(ticker: str) -> str:
     key = ticker.strip().upper()
-    symbol, _dot, market = key.rpartition(".")
-    if market in TV_EXCHANGE:
+    symbol, dot, market = key.rpartition(".")
+    if dot and market in TV_EXCHANGE:
         return f"{TV_EXCHANGE[market]}:{symbol.replace('-', '_')}"
     return TV_INDEX.get(key, key.lstrip("^"))

@@ -10,13 +10,14 @@ import logging
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
 from ingest.yahoo import YahooClient
 from ingest.yahoo.errors import YahooError
-from ingest.yahoo.statements import discrete_quarters
+from ingest.yahoo.parse import open_session
+from ingest.yahoo.statements import discrete_quarters, reports_half_years
 from jobs.runtime import tracked_job
 from store.canonical import DailyBar, QuarterlyStatement, StockSplit
 from store.catalog import CatalogInstrument, ForeignConfig, ForeignListing, load_universes
@@ -73,12 +74,12 @@ class ForeignListingSync:
         catalog: ForeignConfig,
         yahoo: YahooClient,
         *,
-        today: date,
+        now: datetime,
         session_factory: Callable[[], AbstractContextManager[Session]] = session_scope,
     ) -> None:
         self._catalog = catalog
         self._yahoo = yahoo
-        self._today = today
+        self._now = now
         self._session = session_factory
 
     def run(self) -> ForeignReport:
@@ -100,7 +101,11 @@ class ForeignListingSync:
 
     def _download(self, listing: ForeignListing) -> Download:
         bars, splits = self._yahoo.fetch_history(listing.ticker, range_=CHART_RANGE)
-        _same_currency("price", self._yahoo.chart_meta(listing.ticker).get("currency"), listing)
+        meta = self._yahoo.chart_meta(listing.ticker)
+        _same_currency("price", meta.get("currency"), listing)
+        # The update runs before the US open, when Europe is trading: that price is no close.
+        unfinished = open_session(meta, self._now)
+        bars = [bar for bar in bars if unfinished is None or bar.date < unfinished]
         sent = self._yahoo.fetch_quarterly_statements(listing.ticker)
         if not sent:
             raise ValueError("no quarterly statements")
@@ -108,7 +113,9 @@ class ForeignListingSync:
             _same_currency("statement", currency, listing)
         quarters = discrete_quarters(sent)
         if not quarters:
-            raise ListingSkipped("periods are not quarters")
+            if reports_half_years(sent):
+                raise ListingSkipped("reports half-years, not quarters")
+            raise ValueError("too few quarters")
         return Download(bars, splits, quarters)
 
     def _store(self, listing: ForeignListing, download: Download, report: ForeignReport) -> None:
@@ -132,7 +139,7 @@ class ForeignListingSync:
             report.bars += upsert_daily_bars(session, instrument.id, download.bars)
             upsert_stock_splits(session, instrument.id, download.splits)
             report.quarters += add_vendor_quarters(
-                session, instrument.id, download.quarters, seen_on=self._today
+                session, instrument.id, download.quarters, seen_on=self._now.date()
             )
         report.stored.append(listing.ticker)
 
@@ -159,7 +166,7 @@ def main() -> None:
     try:
         with tracked_job(JOB_NAME) as run, YahooClient() as yahoo:
             report = ForeignListingSync(
-                load_universes().foreign, yahoo, today=datetime.now(UTC).date()
+                load_universes().foreign, yahoo, now=datetime.now(UTC)
             ).run()
             run.rows = report.bars + report.quarters
             run.extra = report.as_meta()

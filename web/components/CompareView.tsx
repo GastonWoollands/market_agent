@@ -133,7 +133,14 @@ export function CompareView({ tape, query }: { tape: CompareTape | null; query: 
           ) : null}
           <CompareTable rows={tape.rows} />
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="1y performance" note="rebased to 100, adjusted closes">
+            <Panel
+              title="1y performance"
+              note={`rebased to 100, adjusted closes${
+                tape.rows.some((row) => row.identity.currency)
+                  ? " · each name in its own currency, exchange rate not included"
+                  : ""
+              }`}
+            >
               <div className="h-[320px]">
                 <RelativeOverlay series={tape.overlay} benchmark={tape.benchmark} />
               </div>

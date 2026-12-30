@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -18,6 +18,8 @@ from store.canonical import (
 )
 
 ET = ZoneInfo("America/New_York")
+# Yahoo prices run up to 15 minutes late; the closing auction comes on top.
+QUOTE_DELAY = timedelta(minutes=20)
 
 
 def _dec(value: Any) -> Decimal | None:
@@ -36,6 +38,17 @@ def _session_date(index_value: Any) -> date:
     if isinstance(ts, datetime):
         return ts.date()
     return date.fromisoformat(str(index_value)[:10])
+
+
+def open_session(meta: dict[str, Any], now: datetime) -> date | None:
+    """The exchange's current day while its last price is not the close yet, else None."""
+    regular = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
+    zone = meta.get("exchangeTimezoneName")
+    if not zone or regular.get("start") is None or regular.get("end") is None:
+        return None
+    if now >= _as_of(regular["end"]) + QUOTE_DELAY:
+        return None
+    return _as_of(regular["start"]).astimezone(ZoneInfo(zone)).date()
 
 
 def _as_of(value: Any) -> datetime:

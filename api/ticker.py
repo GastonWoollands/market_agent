@@ -432,9 +432,12 @@ def _corr(items: Sequence[NameInputs]) -> DynamicsCorr | None:
         return None
     window = [item.adj_closes[-253:] for item in names]
     matrix: list[list[float | None]] = []
-    for left in window:
+    for item, left in zip(names, window, strict=True):
         row: list[float | None] = []
-        for right in window:
+        for other, right in zip(names, window, strict=True):
+            if item.currency != other.currency:
+                row.append(None)  # it would measure the exchange rate too
+                continue
             _dates, a, b = align_pair(left, right)
             ra, rb = paired_returns(a, b)
             row.append(pearson(ra, rb))

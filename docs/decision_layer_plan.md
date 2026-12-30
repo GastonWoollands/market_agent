@@ -246,7 +246,8 @@ The operator turns the Mac off, so a local schedule would miss runs. A server or
    - Yahoo's operating income leaves out "other income": Yubico Q3 2026 is SEK 172.0M there and 179.3M in the report. The page says so; a strategy must not mix it with a filed EBIT.
    - Yahoo sends no capex for Yubico, and its free cash flow equals CFO. Capex stays empty; free cash flow is unknown, not equal to CFO.
    - Yahoo rows have no filing date: 2.1 must leave `source = yahoo` out of every validation.
-   - Soon after a session Yahoo can send the day without a close. That day is not stored and enters with the next run.
+   - Soon after a session Yahoo can send the day without a close. That day is not stored and enters with the next run. A price of a session still open is not stored either.
+   - A half-year is told from a quarter by the gap to the period before it. The oldest period Yahoo sends has none, so check it by hand when adding a company that has just switched to quarterly reports.
 
 **Operator check:** quarters of 10 companies match their filings by hand, including one non-calendar fiscal year and one restatement; Yubico shows its Q3 2026 revenue in SEK with the vendor label.
 
